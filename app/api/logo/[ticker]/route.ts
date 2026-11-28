@@ -39,6 +39,25 @@ const TICKER_DOMAINS: Record<string, string> = {
   HSY:  'thehersheycompany.com',
   COST: 'costco.com',
   ANT:  'anthropic.com',
+  // GDP+ stalwarts page
+  XOM:  'exxonmobil.com',
+  VLO:  'valero.com',
+  MPC:  'marathonpetroleum.com',
+  LNG:  'cheniere.com',
+  CP:   'cpkcr.com',
+  UNP:  'up.com',
+  WM:   'wm.com',
+  RSG:  'republicservices.com',
+  WCN:  'wasteconnections.com',
+  CSX:  'csx.com',
+  CNI:  'cn.ca',
+  WMB:  'williams.com',
+  KMI:  'kindermorgan.com',
+  EPD:  'enterpriseproducts.com',
+  ENB:  'enbridge.com',
+  VMC:  'vulcanmaterials.com',
+  MLM:  'martinmarietta.com',
+  COP:  'conocophillips.com',
 }
 
 const CACHE_SECONDS = 60 * 60 * 24   // 24 h

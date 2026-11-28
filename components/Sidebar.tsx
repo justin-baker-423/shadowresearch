@@ -7,6 +7,13 @@ type SidebarEntry = {
   accentColor?: string; cagr?: number; extraInfo?: string
 }
 
+export const STALWART_MAPS = [
+  { href: '/stalwarts/pipelines', label: 'Pipeline map' },
+  { href: '/stalwarts/railroads', label: 'Railroad map' },
+  { href: '/stalwarts/landfills', label: 'Landfill map' },
+  { href: '/stalwarts/reserves',  label: 'Oil & gas map' },
+]
+
 // Tickers whose logos are dark/black and need a white pill behind them
 const LIGHT_BG_TICKERS = new Set(['NKE'])
 
@@ -52,6 +59,7 @@ export default function Sidebar({ models }: { models: SidebarEntry[] }) {
   const [modelsOpen, setModelsOpen] = useState(false)
 
   const perfActive = pathname.startsWith('/performance') && !pathname.startsWith('/performance/login')
+  const stalActive = pathname === '/stalwarts'
 
   return (
     <nav className="sidebar">
@@ -65,6 +73,18 @@ export default function Sidebar({ models }: { models: SidebarEntry[] }) {
       >
         Performance
       </Link>
+
+      <Link
+        href="/stalwarts"
+        className={`sidebar-section-link ${stalActive ? 'sidebar-section-active' : ''}`}
+      >
+        GDP+ Stalwarts
+      </Link>
+      {STALWART_MAPS.map(m => (
+        <Link key={m.href} href={m.href} className={`sidebar-sublink ${pathname.startsWith(m.href) ? 'active' : ''}`}>
+          ↳ {m.label}
+        </Link>
+      ))}
 
       <button
         className="sidebar-section-toggle"

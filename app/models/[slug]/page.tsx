@@ -18,6 +18,7 @@ import { getHersheyModel, HERSHEY_MODELS } from "@/lib/hershey-models"
 import { getCostcoModel, COSTCO_MODELS } from "@/lib/costco-models"
 import { getAnthropicModel, ANTHROPIC_MODELS } from "@/lib/anthropic-models"
 import { getAmazonModel, AMAZON_MODELS } from "@/lib/amazon-models"
+import { getBerkshireModel, BERKSHIRE_MODELS } from "@/lib/berkshire-models"
 import ModelShell from "@/components/ModelShell"
 import MetaModelShell from "@/components/MetaModelShell"
 import TeslaModelShell from "@/components/TeslaModelShell"
@@ -37,6 +38,7 @@ import HersheyModelShell from "@/components/HersheyModelShell"
 import CostcoModelShell from "@/components/CostcoModelShell"
 import AnthropicModelShell from "@/components/AnthropicModelShell"
 import AmazonModelShell from "@/components/AmazonModelShell"
+import BerkshireModelShell from "@/components/BerkshireModelShell"
 
 export const revalidate = 300 // refresh prices every 5 minutes
 
@@ -84,12 +86,13 @@ export async function generateStaticParams() {
     ...COSTCO_MODELS.map(m => ({ slug: m.slug })),
     ...ANTHROPIC_MODELS.map(m => ({ slug: m.slug })),
     ...AMAZON_MODELS.map(m => ({ slug: m.slug })),
+    ...BERKSHIRE_MODELS.map(m => ({ slug: m.slug })),
   ]
 }
 
 export async function generateMetadata({ params }: Props) {
   const { slug } = await params
-  const model  = getModel(slug) ?? getMetaModel(slug) ?? getTeslaModel(slug) ?? getLemonadeModel(slug) ?? getDeereModel(slug) ?? getCelsiusModel(slug) ?? getAtlassianModel(slug) ?? getSnowflakeModel(slug) ?? getNikeModel(slug) ?? getTsmModel(slug) ?? getQxoModel(slug) ?? getHDModel(slug) ?? getFicoModel(slug) ?? getLvmhModel(slug) ?? getNetflixModel(slug) ?? getHersheyModel(slug) ?? getCostcoModel(slug) ?? getAnthropicModel(slug) ?? getAmazonModel(slug)
+  const model  = getModel(slug) ?? getMetaModel(slug) ?? getTeslaModel(slug) ?? getLemonadeModel(slug) ?? getDeereModel(slug) ?? getCelsiusModel(slug) ?? getAtlassianModel(slug) ?? getSnowflakeModel(slug) ?? getNikeModel(slug) ?? getTsmModel(slug) ?? getQxoModel(slug) ?? getHDModel(slug) ?? getFicoModel(slug) ?? getLvmhModel(slug) ?? getNetflixModel(slug) ?? getHersheyModel(slug) ?? getCostcoModel(slug) ?? getAnthropicModel(slug) ?? getAmazonModel(slug) ?? getBerkshireModel(slug)
   if (!model) return {}
   return {
     title: `${model.ticker} DCF — ${model.name}`,
@@ -271,6 +274,15 @@ export default async function ModelPage({ params }: Props) {
     }
     const priceSource = livePrice ? "Live · NASDAQ" : "Hardcoded"
     return <AmazonModelShell model={adjusted} priceSource={priceSource} />
+  }
+
+  // ── Berkshire book-value compounding model ───────────────────
+  const berkshireModel = getBerkshireModel(slug)
+  if (berkshireModel) {
+    const livePrice = await yahooPrice(berkshireModel.ticker)
+    const adjusted  = livePrice ? { ...berkshireModel, currentPrice: livePrice } : berkshireModel
+    const priceSource = livePrice ? "Live · NYSE" : "Hardcoded"
+    return <BerkshireModelShell model={adjusted} priceSource={priceSource} />
   }
 
   // ── Standard earnings-based models (SAP / Chipotle engine) ────

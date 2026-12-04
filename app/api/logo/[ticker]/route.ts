@@ -39,6 +39,7 @@ const TICKER_DOMAINS: Record<string, string> = {
   HSY:  'thehersheycompany.com',
   COST: 'costco.com',
   ANT:  'anthropic.com',
+  'BRK-B': 'berkshirehathaway.com',
   // GDP+ stalwarts page
   XOM:  'exxonmobil.com',
   VLO:  'valero.com',

@@ -29,6 +29,8 @@ import { ANTHROPIC_MODELS } from "@/lib/anthropic-models"
 import { runAnthropicDCF } from "@/lib/anthropic-engine"
 import { AMAZON_MODELS } from "@/lib/amazon-models"
 import { runAmazonSotp } from "@/lib/amazon-engine"
+import { BERKSHIRE_MODELS } from "@/lib/berkshire-models"
+import { runBerkshireDCF } from "@/lib/berkshire-engine"
 
 export const revalidate = 300 // refresh every 5 minutes
 
@@ -300,6 +302,22 @@ export default async function Home() {
         cagr: result.impliedCAGR, updown: result.updown,
         intrinsicPerShare: result.perShare, labelIV: "Base IV",
         extraLine: `+ ${(result.divYieldFwd * 100).toFixed(1)}% dividend`,
+      })
+    })
+  )
+
+  // ── Berkshire book-value compounding model ───────────────────
+  await Promise.all(
+    BERKSHIRE_MODELS.map(async m => {
+      const livePrice = await yahooPrice(m.ticker)
+      const adj = livePrice ? { ...m, currentPrice: livePrice } : m
+      const result = runBerkshireDCF(adj, "base", adj.waccDefault, adj.horizonDefault)
+      cards.push({
+        slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
+        lastUpdated: m.lastUpdated, accentColor: m.accentColor,
+        exchange: m.exchange ?? "", currency: "$",
+        cagr: result.impliedCAGR, updown: result.updown,
+        intrinsicPerShare: result.perShare, labelIV: "Base IV",
       })
     })
   )

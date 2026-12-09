@@ -20,17 +20,35 @@
 //  falls to ≈31.7% of revenue. The gap between the two is the
 //  "price of the moat".
 //
+//  ── Cloud channel fees (added Dec 2026, from the 424B4) ───────────
+//  Sales through CSP marketplaces (Bedrock, Vertex, Foundry) are booked
+//  GROSS — Anthropic is the principal — and the fee paid to the cloud
+//  sits in "Sales, marketing, and partnerships", not in cost of revenue.
+//  So the 85% gross margin above excludes it. CSP marketplaces were 47%
+//  of FY2025 revenue and 44% of 9M 2026; fees paid to channel partners
+//  rose $4.8B in 9M 2026 and are ~90% of that $5.5B line (~15% of total
+//  revenue; the line fell from 22% of revenue in Q1'26 to 14% in Q3'26
+//  on a lower channel share and better terms).
+//
+//  Justin's call: the fee comes OUT OF MARGIN — training keeps the
+//  budget it had in the underlying (pre-fee) P&L. Fees stay at 14% of
+//  total revenue through 2029 while compute is constrained, glide
+//  straight-line to 5% by 2036 (trending toward zero in the long run,
+//  but 5% is "perfectly fair" for 2036), and hold at 5% after that.
+//  netMargin is therefore the UNDERLYING margin before channel fees.
+//
 //  ── Revenue path (ANT.md §6, the supply-feasible base) ────────────
 //  $150B in 2027 → $1T in 2036 at an even ~23.5%/yr. Justin's guardrail
 //  caps 2036 at ~$1T. Revenue capacity is not modeled as constrained
 //  below ~$500B (his second guardrail).
 //
 //  ── Scenarios = ANT.md §10 valuation cases (net-margin version) ───
+//  (values at 10% WACC: before channel fees → after the 14%→5% schedule)
 //    Bear (A): breakeven 2027–35 (training absorbs everything), 30% net
-//              margin in 2036, then 3% growth forever.      ≈ $113 @10%
-//    Base (B): 30% net margin every year 2027–36, then 3%.  ≈ $147 @10%
+//              margin in 2036, then 3% growth forever.  $113 → ≈ $91
+//    Base (B): 30% net margin every year 2027–36, then 3%. $147 → ≈ $124
 //    Bull (C): 30% net margin every year, +15%/yr revenue in 2037–46,
-//              then 3% from 2047 (Justin's 20-yr case).     ≈ $281 @10%
+//              then 3% from 2047 (Justin's 20-yr case). $281 → ≈ $241
 //
 //  ── Balance sheet & shares (424B4) ────────────────────────────────
 //    9/30/26 cash + ST investments ........ $131.9B
@@ -77,8 +95,16 @@ export interface AnthropicModelConfig {
   // ── P&L ratios (% of revenue) ─────────────────────────────────
   servingRate:    number   // serving compute = cost of revenue
   peopleRate:     number   // people, other R&D, SG&A (incl. SBC)
-  netMarginDefault: number // underlying net-margin target
+  netMarginDefault: number // underlying net-margin target BEFORE channel fees
   taxRate:        number
+
+  // ── cloud channel fees (% of TOTAL revenue; come out of margin) ─
+  channelFee: {
+    start:       number    // held flat through flatThrough
+    flatThrough: number    // last compute-constrained year
+    end:         number    // reached in endYear by a straight-line glide, held after
+    endYear:     number
+  }
   usdPerGwYear:   number   // $B of compute per GW-year (display conversion)
 
   // ── balance sheet & valuation ─────────────────────────────────
@@ -99,8 +125,8 @@ const ANTHROPIC_MODEL: AnthropicModelConfig = {
   exchange:    "NASDAQ",
   name:        "Anthropic, PBC",
   sector:      "Frontier AI / Foundation Models",
-  description: "Compute-driven \"underlying economics\" DCF · $150B (2027) → $1T (2036) revenue · training is the plug: ~70% of revenue at breakeven vs ~32% at a 30% net margin · $232B net cash · 18.14B fully diluted shares",
-  lastUpdated: "November 2026",
+  description: "Compute-driven \"underlying economics\" DCF · $150B (2027) → $1T (2036) revenue · training is the plug: ~70% of revenue at breakeven vs ~32% at a 30% underlying net margin · cloud channel fees (14% of revenue → 5% by 2036) come out of margin · $232B net cash · 18.14B fully diluted shares",
+  lastUpdated: "December 2026",
 
   baseYear:     2026,
   baseRevenue:  55,        // 2026E (ANT.md §3: ~$55B)
@@ -111,6 +137,8 @@ const ANTHROPIC_MODEL: AnthropicModelConfig = {
   peopleRate:       0.153, // people & SG&A (ANT.md §5 breakeven identity)
   netMarginDefault: 0.30,
   taxRate:          0.21,
+
+  channelFee: { start: 0.14, flatThrough: 2029, end: 0.05, endYear: 2036 },
   usdPerGwYear:     17.5,  // midpoint of ~$15–20B per GW-year
 
   netDebt:      -232,      // post-IPO net cash

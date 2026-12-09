@@ -1,7 +1,7 @@
 "use client"
 import { useState, useMemo } from "react"
 import type { AnthropicModelConfig, AnthropicScenario } from "@/lib/anthropic-models"
-import { runAnthropicDCF, buildAnthropicSensitivity, buildAnthropicGrowthSens } from "@/lib/anthropic-engine"
+import { runAnthropicDCF, buildAnthropicSensitivity, buildAnthropicGrowthSens, buildAnthropicChannelSens } from "@/lib/anthropic-engine"
 
 const SC_COLORS: Record<AnthropicScenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -12,7 +12,7 @@ const SC_COLORS: Record<AnthropicScenario, { color: string; dim: string }> = {
 function f1(n: number) { return n.toFixed(1) }
 function f0(n: number) { return Math.round(n).toLocaleString() }
 function fPct(n: number) { return f1(n * 100) + "%" }
-function fUsdB(n: number) { return n >= 1000 ? "$" + (n / 1000).toFixed(2) + "T" : "$" + f0(n) + "B" }
+function fUsdB(n: number) { const a = Math.abs(n), s = n < 0 ? "−" : ""; return a >= 1000 ? s + "$" + (a / 1000).toFixed(2) + "T" : s + "$" + f0(a) + "B" }
 function fUsd2(n: number) { return "$" + n.toFixed(2) }
 function sgn(n: number) { return n > 0 ? "+" : "" }
 
@@ -24,14 +24,17 @@ export default function AnthropicModelShell({ model, priceSource }: {
   const [termG,  setTermG]  = useState(model.termGrowth)
   const [margin, setMargin] = useState(model.netMarginDefault)
   const [extG,   setExtG]   = useState(model.scenarios.bull.extGrowth)
+  const [chEnd,  setChEnd]  = useState(model.channelFee.end)
   const [tab,    setTab]    = useState<"model" | "sensitivity" | "assumptions">("model")
 
   const extOverride = sc === "bull" ? extG : undefined
-  const M    = useMemo(() => runAnthropicDCF(model, sc, wacc, termG, margin, extOverride), [model, sc, wacc, termG, margin, extOverride])
-  const SENS = useMemo(() => buildAnthropicSensitivity(model, sc, termG, extOverride), [model, sc, termG, extOverride])
-  const GSENS = useMemo(() => buildAnthropicGrowthSens(model, wacc, termG, margin), [model, wacc, termG, margin])
+  const M    = useMemo(() => runAnthropicDCF(model, sc, wacc, termG, margin, extOverride, chEnd), [model, sc, wacc, termG, margin, extOverride, chEnd])
+  const SENS = useMemo(() => buildAnthropicSensitivity(model, sc, termG, extOverride, chEnd), [model, sc, termG, extOverride, chEnd])
+  const GSENS = useMemo(() => buildAnthropicGrowthSens(model, wacc, termG, margin, chEnd), [model, wacc, termG, margin, chEnd])
+  const CSENS = useMemo(() => buildAnthropicChannelSens(model, sc, wacc, termG, margin, extOverride), [model, sc, wacc, termG, margin, extOverride])
   // Underlying-margin path (no breakeven years), for the price-of-the-moat comparison
-  const U    = useMemo(() => runAnthropicDCF(model, "base", wacc, termG, margin), [model, wacc, termG, margin])
+  const U    = useMemo(() => runAnthropicDCF(model, "base", wacc, termG, margin, undefined, chEnd), [model, wacc, termG, margin, chEnd])
+  const CF   = model.channelFee
 
   const scColors = SC_COLORS[sc]
   const accent   = model.accentColor ?? "var(--accent)"
@@ -77,9 +80,9 @@ export default function AnthropicModelShell({ model, priceSource }: {
       color: "var(--text-1)",
     },
     {
-      label: "2036E Training / Revenue",
-      value: fPct(r2036.trainingPct),
-      sub:   `vs ${fPct(breakevenTraining)} at breakeven · ${f1(r2036.gw)} GW total`,
+      label: "2036E Net Margin",
+      value: fPct(r2036.netM),
+      sub:   `${fPct(margin)} underlying − ${fPct(r2036.channelPct)} cloud fees (pre-tax) · training ${fPct(r2036.trainingPct)}`,
       color: "var(--purple)",
     },
   ]
@@ -107,7 +110,11 @@ export default function AnthropicModelShell({ model, priceSource }: {
         <div className="model-subline">
           Revenue {fUsdB(model.firstRevenue)} (2027) → {fUsdB(model.capRevenue)} (2036) at an even {fPct(M.stage1Growth)}/yr ·{" "}
           serving compute {fPct(model.servingRate)} · people &amp; SG&amp;A {fPct(model.peopleRate)} ·{" "}
-          training = plug · {fPct(margin)} net margin ≈ {fPct(opEquiv)} operating at {fPct(model.taxRate)} tax
+          training = plug · {fPct(margin)} underlying net margin ≈ {fPct(opEquiv)} operating at {fPct(model.taxRate)} tax
+        </div>
+        <div className="model-subline">
+          Cloud channel fees (Bedrock / Vertex / Foundry, booked in S,M&amp;P because revenue is recognized gross) come out of margin:{" "}
+          {fPct(CF.start)} of revenue through {CF.flatThrough} (compute-constrained) → {fPct(chEnd)} by {CF.endYear}, held after
         </div>
         <div className="model-subline">
           {cap(sc)} case = {A.label}
@@ -165,6 +172,18 @@ export default function AnthropicModelShell({ model, priceSource }: {
           </div>
         </div>
 
+        <div className="control-group">
+          <div className="section-label">{CF.endYear} cloud fee: {fPct(chEnd)} of rev</div>
+          <input
+            type="range" min={0} max={14} step={0.5} value={chEnd * 100}
+            onChange={e => setChEnd(Number(e.target.value) / 100)}
+            style={{ width: 150, accentColor: scColors.color }}
+          />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 150 }}>
+            <span>0%</span><span>14% (flat)</span>
+          </div>
+        </div>
+
         {sc === "bull" && (
           <div className="control-group">
             <div className="section-label">2037–46 growth: {fPct(extG)}</div>
@@ -219,8 +238,11 @@ export default function AnthropicModelShell({ model, priceSource }: {
                   <th>% Rev</th>
                   <th>Total compute</th>
                   <th>GW</th>
+                  <th>Underlying op profit</th>
+                  <th>− Cloud fees</th>
                   <th>Op profit</th>
                   <th>Net income ≈ FCF</th>
+                  <th>Net M</th>
                   <th>PV</th>
                 </tr>
               </thead>
@@ -241,8 +263,11 @@ export default function AnthropicModelShell({ model, priceSource }: {
                       <td style={{ color: r.breakeven ? "var(--amber)" : "var(--text-2)" }}>{fPct(r.trainingPct)}</td>
                       <td>{fUsdB(r.compute)}</td>
                       <td style={{ color: "var(--text-3)" }}>{f1(r.gw)}</td>
+                      <td style={{ color: "var(--text-2)" }}>{fUsdB(r.ebitU)}</td>
+                      <td style={{ color: "var(--amber)" }}>{fUsdB(r.channel)} <span style={{ color: "var(--text-3)", fontSize: 10 }}>({fPct(r.channelPct)})</span></td>
                       <td style={{ color: scColors.color }}>{fUsdB(r.ebit)}</td>
-                      <td style={{ color: r.ni > 0 ? "var(--green)" : "var(--text-3)" }}>{fUsdB(r.ni)}</td>
+                      <td style={{ color: r.ni > 0 ? "var(--green)" : "var(--red)" }}>{fUsdB(r.ni)}</td>
+                      <td style={{ color: "var(--text-2)" }}>{fPct(r.netM)}</td>
                       <td style={{ color: "var(--accent)" }}>{fUsdB(r.pvFcf)}</td>
                     </tr>
                   )
@@ -250,13 +275,13 @@ export default function AnthropicModelShell({ model, priceSource }: {
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={11} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
+                  <td colSpan={14} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
                     Terminal value on {M.lastYear} net income · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
                   </td>
                   <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fUsdB(M.pvTv)}</td>
                 </tr>
                 <tr className="ev-row">
-                  <td colSpan={11} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value (PV earnings + PV TV)</td>
+                  <td colSpan={14} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value (PV earnings + PV TV)</td>
                   <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fUsdB(M.ev)}</td>
                 </tr>
               </tfoot>
@@ -304,6 +329,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
               ["Implied upside / (downside)",            `${sgn(M.updown)}${f1(M.updown)}%`,   upCol],
               ["10-yr implied CAGR",                     `${sgn(M.impliedCAGR)}${f1(M.impliedCAGR * 100)}%`, hurdleCol],
               [`Buy price for a ${fPct(model.hurdle)} CAGR`, fUsd2(M.hurdlePrice),              "var(--text-2)"],
+              ["Cost of cloud channel fees (PV, after tax)", `${fUsd2(M.channelCost)} / sh`,      "var(--amber)"],
               ...(sc === "bear"
                 ? [["Price of the moat (PV of profits forgone 2027–35)", `${fUsd2(M.moatCost)} / sh · underlying path ${fUsd2(U.perShare)}`, "var(--amber)"]]
                 : []),
@@ -342,7 +368,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
             Intrinsic Value / Share ($) — {cap(sc)} Case · terminal g {fPct(termG)}
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = underlying net margin (23.7% ≈ a 30% operating margin) · Columns = WACC · Highlighted = current sliders
+            Rows = underlying net margin before cloud fees (23.7% ≈ a 30% operating margin) · Columns = WACC · cloud fees at the current slider · Highlighted = current sliders
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="sens-table">
@@ -417,9 +443,37 @@ export default function AnthropicModelShell({ model, priceSource }: {
             </table>
           </div>
 
+          {/* channel fee */}
+          <div className="section-label" style={{ marginTop: 24 }}>
+            How Far Do Cloud Fees Fall? — {cap(sc)} Case · {fPct(CF.start)} through {CF.flatThrough}, then glide to the {CF.endYear} level · WACC {fPct(wacc)}
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            <table className="data-table" style={{ maxWidth: 620 }}>
+              <thead>
+                <tr><th>{CF.endYear} cloud fee (% of revenue)</th><th>{CF.endYear}E net margin</th><th>Value / share</th><th>Implied CAGR</th><th>vs {fPct(model.hurdle)} hurdle</th></tr>
+              </thead>
+              <tbody>
+                {CSENS.map(c => {
+                  const sel = Math.abs(c.end - chEnd) < 0.001
+                  return (
+                    <tr key={c.end}>
+                      <td style={{ color: sel ? scColors.color : "var(--text-1)", fontWeight: sel ? 700 : 400 }}>
+                        {fPct(c.end)}{c.end === CF.start ? " (never falls)" : c.end === 0 ? " (fully direct)" : c.end === model.channelFee.end ? " (default)" : ""}
+                      </td>
+                      <td style={{ color: "var(--text-2)" }}>{fPct(c.netM2036)}</td>
+                      <td style={{ color: "var(--text-1)" }}>{fUsd2(c.perShare)}</td>
+                      <td style={{ color: c.cagr >= model.hurdle ? "var(--green)" : "var(--amber)" }}>{sgn(c.cagr)}{fPct(c.cagr)}</td>
+                      <td style={{ color: c.cagr >= model.hurdle ? "var(--green)" : "var(--text-3)" }}>{c.cagr >= model.hurdle ? "Clears" : "Fails"}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Cases at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal / {fPct(model.netMarginDefault)} Net Margin
+            All Three Cases at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal / {fPct(model.netMarginDefault)} Underlying Net Margin / Default Cloud Fees
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as AnthropicScenario[]).map(s => {
@@ -455,7 +509,8 @@ export default function AnthropicModelShell({ model, priceSource }: {
                 ["Serving compute", `${fPct(model.servingRate)} of revenue ≈ 85% gross margin (9M 2026: 85.5%) · revenue per serving $ held flat (~$6.90), per Justin's conservative guardrail`],
                 ["People, other R&D & SG&A", `${fPct(model.peopleRate)} of revenue · includes SBC, donation matching and public-benefit spend as real costs`],
                 ["Training / R&D compute", `Plug = revenue − serving − people − op profit · ${fPct(breakevenTraining)} of revenue at breakeven, ${fPct(targetTraining)} at a ${fPct(margin)} net margin`],
-                ["Margin", `${fPct(margin)} net ≈ ${fPct(opEquiv)} operating at ${fPct(model.taxRate)} tax (Justin chose net-margin framing)`],
+                ["Underlying margin", `${fPct(margin)} net ≈ ${fPct(opEquiv)} operating at ${fPct(model.taxRate)} tax, BEFORE cloud fees (Justin chose net-margin framing)`],
+                ["Cloud channel fees", `${fPct(CF.start)} of total revenue through ${CF.flatThrough} → straight line to ${fPct(chEnd)} by ${CF.endYear}, held after. Training keeps its pre-fee budget, so the fee comes out of margin. Loss years take a tax shield (stand-in for NOLs)`],
                 ["GW conversion", `Total compute ÷ $${model.usdPerGwYear}B per GW-year (Claude's estimate; the filing gives no GW)`],
               ],
             },
@@ -471,8 +526,20 @@ export default function AnthropicModelShell({ model, priceSource }: {
               ],
             },
             {
-              title: "Balance Sheet & Shares (424B4)",
+              title: "Cloud Channel Fees (424B4)",
               color: "var(--amber)",
+              rows: [
+                ["Accounting", "Sales through CSP marketplaces are booked gross — Anthropic is the principal (direct contract, delivers the service, sets the price); the cloud's fee is expensed in Sales, marketing & partnerships, not cost of revenue, so the 85% gross margin excludes it"],
+                ["Size", "CSP marketplaces: 47% of FY2025 revenue, 44% of 9M 2026 · fees paid to channel partners +$4.8B in 9M 2026 ≈ 90% of the $5.5B S,M&P line (~15% of total revenue)"],
+                ["Trend", "S,M&P fell from 22% of revenue (Q1'26) to 14% (Q3'26) on a lower channel share and changed distribution terms"],
+                ["Implied fee rate", "~16–20% of channel revenue in FY2025 vs ~33–35% in 9M 2026 (our derivation; the filing gives no rate, no per-cloud split and no related-party fee amounts)"],
+                ["Why it should fall", "Compute-constrained through ~2029, then more direct sales and better terms; Anthropic already pays for serving compute separately, so the toll should trend toward zero over time"],
+                ["Resolve with", "FY2026 10-K (~Feb–Mar 2027): full-year advertising expense isolates the fee, plus full-year channel share and Q4"],
+              ],
+            },
+            {
+              title: "Balance Sheet & Shares (424B4)",
+              color: "var(--green)",
               rows: [
                 ["Net cash", `${fUsdB(netCash)} = $131.9B (9/30/26) + $104.8B net IPO/private placement − $4.3B RSU withholding · counted in full (no-equity-draw thesis)`],
                 ["Undrawn capacity", "$15B revolver + $67B partner facilities (Broadcom $42B, Amazon $15B, Google $10B — all convert to stock if drawn) — not counted"],
@@ -511,7 +578,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice ·
         2027+ figures are scenario outputs under stated assumptions, not company guidance ·
-        Value/share = (Σ PV net income + PV terminal + net cash) ÷ fully diluted shares ·
+        Value/share = (Σ PV net income after cloud fees + PV terminal + net cash) ÷ fully diluted shares ·
         Updated {model.lastUpdated}
       </div>
     </div>

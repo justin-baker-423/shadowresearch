@@ -33,10 +33,10 @@
   <header id="top">
     <h1>Daily value screen</h1>
     <p class="lede" id="takeaway">
-      <span data-draw="lede-pass" data-source="summary" data-field="passing" data-row="0" class="dash-skeleton">—</span> stocks pass all five tests today, out of
+      <span data-draw="lede-pass" data-source="summary" data-field="passing" data-row="0" class="dash-skeleton">—</span> stocks pass all six tests today, out of
       <span data-draw="lede-fund" data-source="summary" data-field="fundamentalsPass" data-row="0" class="dash-skeleton">—</span> that pass everything except P/E.
     </p>
-    <p class="sub">US stocks on NYSE, Nasdaq and Cboe, excluding banks, with positive operating profit in each of the last 10 fiscal years, ROCE above 20% or below 0%, and a P/E under 15. Prices are live from TradingView each time you open the page. Financials are rebuilt from SEC filings every weekday morning.</p>
+    <p class="sub">US stocks on NYSE, Nasdaq and Cboe, excluding banks, with positive operating profit in each of the last 10 fiscal years, ROCE above 20% or below 0%, debt to equity under 0.8, and a P/E under 15. Prices are live from TradingView each time you open the page. Financials are rebuilt from SEC filings every weekday morning.</p>
   </header>
 
   <section class="tiles" id="tiles">
@@ -48,7 +48,7 @@
     <div class="card tile" id="tile-fund" data-embeddable>
       <div class="lab">Pass all but P/E</div>
       <div class="big dash-skeleton" data-draw="t-fund" data-source="summary" data-field="fundamentalsPass" data-row="0">—</div>
-      <div class="note">10-yr profit, ROCE, exchange, no banks</div>
+      <div class="note">10-yr profit, ROCE, debt, exchange, no banks</div>
     </div>
     <div class="card tile" id="tile-close" data-embeddable>
       <div class="lab">Close calls</div>
@@ -75,6 +75,7 @@
           <th class="num" data-field="change">Day</th>
           <th class="num" data-field="pe">P/E</th>
           <th class="num" data-field="roce">ROCE</th>
+          <th class="num" data-field="debtToEquity">Debt/equity</th>
           <th class="num" data-field="opIncomeLatest">Op income, last FY</th>
           <th>10-yr op income</th>
           <th class="num" data-field="fyEnd">FY end</th>
@@ -98,6 +99,7 @@
           <th class="num" data-field="change">Day</th>
           <th class="num" data-field="pe">P/E</th>
           <th class="num" data-field="roce">ROCE</th>
+          <th class="num" data-field="debtToEquity">Debt/equity</th>
           <th class="num" data-field="opIncomeLatest">Op income, last FY</th>
           <th>10-yr op income</th>
           <th class="num" data-field="fyEnd">FY end</th>
@@ -121,7 +123,8 @@
       <li><b>No banks:</b> companies with SEC industry codes 6021 to 6036 (commercial banks and savings institutions) or 6712 (bank holding companies) are removed. Insurers, brokers and REITs stay in.</li>
       <li><b>10 years of operating profit:</b> operating income (the us-gaap OperatingIncomeLoss figure) from each annual 10-K must be above zero in each of the last 10 consecutive fiscal years, and the latest must be no more than 18 months old. Companies that don't report an operating income line, which includes most insurers, can't pass.</li>
       <li><b>ROCE:</b> latest fiscal-year operating income divided by capital employed (total assets minus current liabilities) at that year end. A company passes above 20% or below 0%. With 10 years of positive profit, a negative ROCE only happens when current liabilities exceed total assets.</li>
-      <li><b>P/E:</b> today's TradingView price divided by diluted earnings per share over the last 12 months, built from the latest 10-K plus the year-to-date 10-Q minus the same period a year earlier. Where a company reports no plain EPS, net income divided by diluted shares is used. Negative P/Es are not counted as under 15.</li>
+      <li><b>Debt to equity:</b> borrowings (notes, loans, commercial paper; not leases) divided by shareholders' equity at the latest balance sheet, which must be under 0.8. Companies with negative equity, often heavy buyback names like McDonald's and Altria, fail this test.</li>
+      <li><b>P/E:</b> today's TradingView price divided by diluted earnings per share over the last 12 months, built from the latest 10-K plus the year-to-date 10-Q minus the same period a year earlier. Where a company reports no plain EPS, or its EPS filing is internally inconsistent, net income divided by diluted shares is used. Negative P/Es are not counted as under 15.</li>
       <li><b>Not covered:</b> foreign companies that file 20-F or 40-F reports (most ADRs) aren't in the SEC data used here, and numbers are as reported, without adjustment for one-off items.</li>
     </ul>
   </details>
@@ -139,6 +142,7 @@ window.scrFmt = {
   price: (v) => (v == null || !isFinite(v)) ? '—' : '$' + d3.format(',.2f')(v),
   pct: (v) => (v == null || !isFinite(v)) ? '—' : d3.format('.0%')(v),
   chg: (v) => (v == null || !isFinite(v)) ? '—' : (v > 0 ? '+' : '') + d3.format('.1f')(v) + '%',
+  de: (v) => (v == null || !isFinite(v)) ? '—' : d3.format('.2f')(v),
   pe: (v) => (v == null || !isFinite(v)) ? '—' : d3.format('.1f')(v),
 };
 
@@ -177,7 +181,7 @@ dash.calc('screen', {
       return {
         ticker: f.ticker, name: f.name, industry: f.industry, exchange: f.exchange,
         price, change: p ? p.change : null, epsTtm: eps, pe: pe == null ? null : Math.round(pe * 10) / 10,
-        roce: +f.roce, opIncomeLatest: +f.opIncomeLatest, opIncome10y: f.opIncome10y, fyEnd: f.fyEnd, status,
+        roce: +f.roce, debtToEquity: f.debtToEquity == null ? null : +f.debtToEquity, opIncomeLatest: +f.opIncomeLatest, opIncome10y: f.opIncome10y, fyEnd: f.fyEnd, status,
       };
     });
   },
@@ -212,6 +216,7 @@ window.scrRows = (tbody, rows) => {
   tr.append('td').attr('class', (r) => 'num ' + (r.change > 0 ? 'up' : r.change < 0 ? 'down' : '')).text((r) => F.chg(r.change));
   tr.append('td').attr('class', 'num').text((r) => F.pe(r.pe));
   tr.append('td').attr('class', 'num').text((r) => F.pct(r.roce));
+  tr.append('td').attr('class', 'num').text((r) => F.de(r.debtToEquity));
   tr.append('td').attr('class', 'num').text((r) => F.money(r.opIncomeLatest));
   tr.append('td').each(function (r) {
     let vals = [];
@@ -247,7 +252,7 @@ window.scrMsg = (el, status, emptyText) => {
 
 dash.draw('pass-rows', (el) => window.scrTable(el, 'pass'));
 dash.draw('close-rows', (el) => window.scrTable(el, 'close'));
-dash.draw('pass-msg', (el) => window.scrMsg(el, 'pass', 'No stocks pass all five tests at today\'s prices.'));
+dash.draw('pass-msg', (el) => window.scrMsg(el, 'pass', 'No stocks pass all six tests at today\'s prices.'));
 dash.draw('close-msg', (el) => window.scrMsg(el, 'close', 'No stocks have a P/E from 15 to 20 today.'));
 
 dash.draw('unpriced', (el) => {

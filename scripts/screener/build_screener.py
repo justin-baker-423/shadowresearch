@@ -8,6 +8,8 @@ Screen (the price-dependent P/E < 15 test is applied live on the dashboard):
     the last 10 fiscal years
   * ROCE > 20% or < 0%, where ROCE = latest FY operating income /
     (total assets - current liabilities) at that fiscal year end
+  * debt / equity < 0.8 at the latest balance sheet (borrowings only; negative
+    equity fails)
 
 Data: SEC EDGAR only (free). XBRL "frames" give a cheap pre-filter across all
 filers; each candidate is then checked against its own 10-K history from
@@ -26,6 +28,7 @@ EXCHANGES = {"NYSE", "Nasdaq", "CBOE"}
 BANK_SIC = {6021, 6022, 6029, 6035, 6036, 6712}
 ROCE_HIGH = 0.20
 YEARS = 10
+DE_MAX = 0.8
 _last = [0.0]
 
 
@@ -125,9 +128,30 @@ def latest_shares(facts):
             continue
         if items:
             f = max(items, key=lambda f: (f["end"], f["filed"]))
-            if (date.today() - d(f["end"])).days <= 550:
+            # Some filers tag shares in millions (MCD: 711); skip implausible counts.
+            if (date.today() - d(f["end"])).days <= 550 and f["val"] >= 1e5:
                 return f["val"], f["end"]
     return None, None
+
+
+def eps_consistent(facts, tag):
+    """True if the last fiscal year's EPS is in line with its own 9-month YTD."""
+    try:
+        items = facts["facts"]["us-gaap"][tag]["units"]["USD/shares"]
+    except KeyError:
+        return False
+    annual = [f for f in items if f.get("form", "").startswith("10-K") and "start" in f
+              and 350 <= (d(f["end"]) - d(f["start"])).days <= 380]
+    if not annual:
+        return False
+    fy = max(annual, key=lambda f: (f["end"], f["filed"]))
+    ytd = [f for f in items if f.get("start") == fy["start"] and f["end"] < fy["end"]]
+    if not ytd:
+        return True
+    part = max(ytd, key=lambda f: f["end"])["val"]
+    if fy["val"] <= 0 or part <= 0:
+        return True
+    return 0.33 <= fy["val"] / part <= 3
 
 
 def ttm_eps(facts):
@@ -141,18 +165,59 @@ def ttm_eps(facts):
     for tag in ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "EarningsPerShareBasic"):
         r = ttm(facts, tag, "USD/shares")
         if r and (best is None or r[1] > best[1]):
-            best = (r[0], r[1], r[2] + " EPS")
+            best = (r[0], r[1], r[2] + " EPS", tag)
     ni = ttm(facts, "NetIncomeLoss", "USD") or ttm(facts, "ProfitLoss", "USD")
     shares, _ = latest_shares(facts)
     alt = (ni[0] / shares, ni[1], ni[2] + " net income / shares") if ni and shares else None
     if best is None or (date.today() - d(best[1])).days > 550:
         best = alt
-    elif alt and alt[0] > 0 and best[0] > 0 and not 0.5 <= best[0] / alt[0] <= 2:
-        # A mistagged EPS fact (e.g. 50 for $0.50) is far off net income / shares.
+    elif alt and alt[0] > 0 and best[0] > 0 and not 0.5 <= best[0] / alt[0] <= 2 \
+            and not eps_consistent(facts, best[3]):
+        # A mistagged EPS fact (NRC filed 50 for $0.50) breaks its own series.
         best = alt
     if best is None or (date.today() - d(best[1])).days > 550:
         return None, None, None  # no recent EPS reported
     return round(best[0], 4), best[1], best[2]
+
+
+def first_instant(facts, tags, end):
+    for t in tags:
+        v = instant(facts, t, end)
+        if v is not None:
+            return v
+    return None
+
+
+def debt_to_equity(facts):
+    """Total debt / shareholders' equity at the latest balance sheet date.
+
+    Debt is borrowings only (notes, loans, commercial paper), not leases or other
+    liabilities. Returns (ratio, debt, equity, date); ratio is None if equity <= 0.
+    """
+    eq_tags = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
+    ends = []
+    for t in eq_tags:
+        try:
+            ends += [f["end"] for f in facts["facts"]["us-gaap"][t]["units"]["USD"] if "start" not in f]
+        except KeyError:
+            pass
+    if not ends:
+        return None, None, None, None
+    end = max(ends)
+    equity = first_instant(facts, eq_tags, end)
+    total = first_instant(facts, ("LongTermDebt", "DebtLongtermAndShorttermCombinedAmount"), end)
+    if total is None:
+        total = (first_instant(facts, ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations",
+                                       "LongTermNotesPayable", "SeniorLongTermNotes", "ConvertibleNotesPayable"), end) or 0) \
+              + (first_instant(facts, ("LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"), end) or 0)
+    short = first_instant(facts, ("DebtCurrent",), end)
+    if short is None:
+        short = (first_instant(facts, ("ShortTermBorrowings",), end) or 0) + (first_instant(facts, ("CommercialPaper",), end) or 0)
+    else:
+        short = max(0, short - (first_instant(facts, ("LongTermDebtCurrent",), end) or 0))
+    debt = total + short
+    ratio = debt / equity if equity and equity > 0 else None
+    return ratio, debt, equity, end
 
 
 def main(out_path):
@@ -203,6 +268,9 @@ def main(out_path):
         roce = hist[-1] / cap if cap else None
         if roce is None or not (roce > ROCE_HIGH or roce < 0):
             continue
+        de, debt, equity, bs_date = debt_to_equity(facts)
+        if de is None or de >= DE_MAX:
+            continue  # negative equity or too much debt
         sub = get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json") or {}
         sic = int(sub.get("sic") or 0)
         if sic in BANK_SIC:
@@ -225,6 +293,10 @@ def main(out_path):
             "epsTtm": eps,
             "epsAsOf": eps_asof,
             "epsBasis": eps_basis,
+            "debtToEquity": round(de, 3),
+            "debt": debt,
+            "equity": equity,
+            "balanceSheetDate": bs_date,
             "cik": cik,
         })
     rows.sort(key=lambda r: r["roce"], reverse=True)

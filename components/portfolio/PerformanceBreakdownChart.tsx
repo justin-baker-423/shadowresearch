@@ -1,222 +1,215 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  LineElement,
+  PointElement,
+  Filler,
+  Tooltip,
+} from 'chart.js'
+import { Line } from 'react-chartjs-2'
 import { PERFORMANCE_YEARS as YEARS, PerformanceYear } from '@/lib/portfolio/performance-breakdown'
 
-const EARNINGS  = '#4f8ef7'
-const VALUATION = '#d98a1f'
-const OTHER     = '#8892a4'
-const INK       = '#e8eaf0'
-const MUTED     = '#a3acbd'
-
-const FIRST_SPLIT = YEARS.findIndex(y => y.split)
-const LAST        = YEARS.length
+ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Filler, Tooltip)
 
 // `actual` chains the yearly returns from $100. `exValuation` is the same money less every
 // valuation gain or loss so far, so the gap between the two lines is exactly valuation.
+// It starts where the first split year starts.
+const FIRST_SPLIT = YEARS.findIndex(y => y.split)
 const actual: number[] = [100]
-const exValuation: number[] = []
+const exValuation: (number | null)[] = [null]
 let valuationGap = 0
 YEARS.forEach((y, i) => {
   const start = actual[i]
   actual.push(start * (1 + y.totalReturn / 100))
-  if (!y.split) return
-  if (i === FIRST_SPLIT) exValuation[i] = start
-  valuationGap += (start * y.split.valuation) / 100
-  exValuation[i + 1] = actual[i + 1] - valuationGap
+  if (y.split) valuationGap += (start * y.split.valuation) / 100
+  exValuation.push(i >= FIRST_SPLIT - 1 ? actual[i + 1] - valuationGap : null)
 })
+
+const endActual      = actual[actual.length - 1]
+const endExValuation = endActual - valuationGap
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function signed(n: number) {
   const r = Math.round(n)
-  return r > 0 ? `+${r}` : r < 0 ? `−${-r}` : '0'
+  return r > 0 ? `+${r}` : r < 0 ? `${r}` : '0'
+}
+
+function retColor(n: number) {
+  const r = Math.round(n)
+  return r > 0 ? 'var(--green)' : r < 0 ? 'var(--red)' : 'var(--text-1)'
 }
 
 const yearLabel = (y: PerformanceYear) => (y.estimate ? `${y.year}(E)` : `${y.year}`)
 
-const ROWS: { label: string; color?: string; value: (y: PerformanceYear) => string }[] = [
-  { label: 'Total return',          value: y => `${signed(y.totalReturn)}%` },
-  { label: 'From earnings growth',  color: EARNINGS,  value: y => (y.split ? signed(y.split.growth) : 'n.m.') },
-  { label: 'From valuation',        color: VALUATION, value: y => (y.split ? signed(y.split.valuation) : 'n.m.') },
-  { label: 'ETFs, dividends, other', color: OTHER,    value: y => signed(y.totalReturn - y.stocks) },
-]
-
-function TipRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-      <span>{label}</span>
-      <b style={{ color: INK, fontWeight: 600, whiteSpace: 'nowrap' }}>{value}</b>
-    </div>
-  )
+function yearDetail(y: PerformanceYear): string[] {
+  const lines: string[] = []
+  if (y.split) {
+    lines.push(`Earnings growth: ${signed(y.split.earningsGrowth)}%`)
+    if (y.split.earningsGrowthExMeta != null) {
+      lines.push(`Without Meta one-offs: ${signed(y.split.earningsGrowthExMeta)}%`)
+    }
+    lines.push(`P/E: ${Math.round(y.split.peStart)} to ${Math.round(y.split.peEnd)}`)
+  }
+  return [...lines, '', 'Biggest movers (price while held)', ...y.movers.map(([name, v]) => `${name}: ${signed(v)}%`)]
 }
 
+// ── Layout ────────────────────────────────────────────────────────────────────
+// The chart's slots and the split's columns share one grid, so each year's split sits
+// directly under its point. The first slot ("Start") is the split's label column.
+
+const AXIS_W  = 40
+const GRID    = {
+  display: 'grid',
+  gridTemplateColumns: `calc(${AXIS_W}px + (100% - ${AXIS_W}px) / ${YEARS.length + 1}) repeat(${YEARS.length}, minmax(0, 1fr))`,
+  alignItems: 'center',
+  padding: '8px 0',
+  borderTop: '1px solid var(--border)',
+}
+
+const ROWS: { label: string; value: (y: PerformanceYear) => string }[] = [
+  { label: 'Earnings growth', value: y => (y.split ? signed(y.split.growth) : 'n.m.') },
+  { label: 'Valuation',       value: y => (y.split ? signed(y.split.valuation) : 'n.m.') },
+  { label: 'ETFs, other',     value: y => signed(y.totalReturn - y.stocks) },
+]
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
 export default function PerformanceBreakdownChart() {
-  const wrap = useRef<HTMLDivElement>(null)
-  const [width, setWidth]   = useState(0)
-  const [active, setActive] = useState<number | null>(null)
-
-  useEffect(() => {
-    const el = wrap.current
-    if (!el) return
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-
-  const narrow = width < 640
-  const left   = narrow ? 4 : 160
-  const right  = narrow ? 14 : 176
-  const plotH  = narrow ? 260 : 300
-  const top    = narrow ? 56 : 28
-  const colW   = Math.max(0, (width - left - right) / LAST)
-  const x = (i: number) => left + colW * i
-  const y = (v: number) => top + plotH - ((v - 40) / 145) * plotH
-  const mid = (i: number) => x(i) + colW / 2
-
-  const points = (line: number[], from: number, to: number) => {
-    const out: string[] = []
-    for (let i = from; i <= to; i++) out.push(`${x(i)},${y(line[i])}`)
-    return out
+  const line = {
+    borderWidth:      2,
+    pointRadius:      3,
+    pointHoverRadius: 5,
+    segment: {
+      borderDash: (ctx: { p1DataIndex: number }) => (YEARS[ctx.p1DataIndex - 1]?.estimate ? [4, 3] : undefined),
+    },
   }
-  const line = (values: number[], from: number, to: number, stroke: string, dashed = false) => (
-    <polyline
-      points={points(values, from, to).join(' ')}
-      fill="none" stroke={stroke} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
-      strokeDasharray={dashed ? '7 7' : undefined}
-    />
-  )
 
-  const yearY  = top + plotH + 28
-  const rowY   = (k: number) => yearY + (narrow ? 44 : 32) + k * (narrow ? 42 : 28)
-  const height = rowY(ROWS.length - 1) + 16
+  const chartData = {
+    labels: ['Start', ...YEARS.map(yearLabel)],
+    datasets: [
+      {
+        ...line,
+        label:           'Portfolio',
+        data:            actual,
+        borderColor:     '#4f8ef7',
+        backgroundColor: '#4f8ef7',
+        fill: { target: 1, above: 'rgba(245,166,35,0.22)', below: 'rgba(245,166,35,0.22)' },
+      },
+      {
+        ...line,
+        label:           'Without valuation changes',
+        data:            exValuation,
+        borderColor:     '#3ecf8e',
+        backgroundColor: '#3ecf8e',
+        fill:            false,
+      },
+    ],
+  }
 
-  const endActual = `$${Math.round(actual[LAST])}`
-  const endExVal  = `$${Math.round(exValuation[LAST])}`
-  const endY      = (y(actual[LAST]) + y(exValuation[LAST])) / 2
-  const text      = { fill: MUTED, fontSize: 13 }
-  const strong    = { fill: INK, fontSize: 13, fontWeight: 600 }
-
-  const tipW = 250
-  const tipX = active == null ? 0
-    : Math.min(Math.max(0, active > 2 ? x(active) - tipW - 8 : x(active + 1) + 8), Math.max(0, width - tipW))
-  const tip = active == null ? null : YEARS[active]
+  const options: Parameters<typeof Line>[0]['options'] = {
+    responsive:          true,
+    maintainAspectRatio: false,
+    animation:           { duration: 400 },
+    interaction:         { mode: 'index', intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#181c27',
+        borderColor:     '#252b3b',
+        borderWidth:     1,
+        titleColor:      '#e8eaf0',
+        bodyColor:       '#8892a4',
+        padding:         10,
+        displayColors:   false,
+        callbacks: {
+          title: items => (items[0]?.dataIndex ? items[0].label : 'Start of 2021'),
+          label: ctx => `${ctx.dataset.label}: $${Math.round(ctx.parsed.y ?? 0)}`,
+          afterBody: items => {
+            const year = YEARS[(items[0]?.dataIndex ?? 0) - 1]
+            return year ? yearDetail(year) : []
+          },
+        },
+      },
+    },
+    scales: {
+      x: {
+        offset: true,
+        grid:   { color: 'rgba(37,43,59,0.6)', offset: false },
+        border: { display: false },
+        ticks:  { color: '#505a6e', font: { size: 10 }, maxRotation: 0, autoSkip: false },
+      },
+      y: {
+        afterFit: axis => { axis.width = AXIS_W },
+        grid:   { color: 'rgba(37,43,59,0.6)' },
+        border: { display: false },
+        ticks:  { color: '#505a6e', font: { size: 10 }, callback: (v: unknown) => `$${Number(v)}` },
+      },
+    },
+  }
 
   return (
     <div>
-      <div ref={wrap} style={{ position: 'relative', minHeight: 440 }}>
-        {width > 0 && (
-          <svg
-            width={width} height={height} role="group"
-            aria-label="Value of $100 invested at the start of 2021, with and without valuation changes"
-            style={{ display: 'block', overflow: 'visible', fontVariantNumeric: 'tabular-nums' }}
-          >
-            {actual.map((_, i) => (
-              <line key={i} x1={x(i)} x2={x(i)} y1={top} y2={top + plotH} stroke="#252b3b" />
-            ))}
-            <line x1={x(0)} x2={x(LAST)} y1={y(100)} y2={y(100)} stroke="#3a4359" strokeDasharray="2 5" />
+      {/* Legend */}
+      <div className="port-chart-legend" style={{ flexWrap: 'wrap', rowGap: 4 }}>
+        <div className="port-chart-legend-item">
+          <div className="port-chart-legend-dot" style={{ background: '#4f8ef7' }} />
+          Portfolio
+        </div>
+        <div className="port-chart-legend-item">
+          <div className="port-chart-legend-dot" style={{ background: '#3ecf8e' }} />
+          Without valuation changes
+        </div>
+        <div className="port-chart-legend-item">
+          <div className="port-chart-legend-dot" style={{ background: 'rgba(245,166,35,0.35)', height: 8 }} />
+          Valuation
+        </div>
+      </div>
 
-            <polygon
-              points={[...points(actual, FIRST_SPLIT, LAST), ...points(exValuation, FIRST_SPLIT, LAST).reverse()].join(' ')}
-              fill={VALUATION} opacity={0.48}
-            />
-            {line(exValuation, FIRST_SPLIT, LAST - 1, EARNINGS)}
-            {line(exValuation, LAST - 1, LAST, EARNINGS, true)}
-            {line(actual, 0, LAST - 1, INK)}
-            {line(actual, LAST - 1, LAST, INK, true)}
-            {actual.map((v, i) => (
-              <g key={i} stroke="#181c27" strokeWidth={2}>
-                {i > FIRST_SPLIT && <circle cx={x(i)} cy={y(exValuation[i])} r={5} fill={EARNINGS} />}
-                <circle cx={x(i)} cy={y(v)} r={5} fill={INK} />
-              </g>
-            ))}
+      {/* Chart */}
+      <div className="port-chart-wrap" style={{ height: 260 }}>
+        <Line data={chartData} options={options} />
+      </div>
 
-            <text x={x(0)} y={y(100) - 12} style={strong}>$100</text>
-            <text x={x(2)} y={y(actual[2]) + 24} textAnchor="middle" style={strong}>${Math.round(actual[2])}</text>
-
-            {narrow ? (
-              <>
-                <circle cx={6} cy={10} r={5} fill={EARNINGS} />
-                <text x={18} y={15} style={strong}>{endExVal} without valuation changes</text>
-                <circle cx={6} cy={30} r={5} fill={INK} />
-                <text x={18} y={35} style={strong}>{endActual} actual</text>
-              </>
-            ) : (
-              <>
-                <text x={x(3) + 14} y={y(actual[3]) + 24} style={strong}>Prices lagged earnings</text>
-                <text x={x(5) - 14} y={y(actual[5]) - 20} textAnchor="end" style={strong}>Prices ran ahead of earnings</text>
-                <text x={x(LAST) + 16} y={endY - 20} style={{ ...strong, fontSize: 22, fontWeight: 700 }}>{endExVal}</text>
-                <text x={x(LAST) + 16} y={endY - 3} style={text}>without valuation changes</text>
-                <text x={x(LAST) + 16} y={endY + 27} style={{ ...strong, fontSize: 22, fontWeight: 700 }}>{endActual}</text>
-                <text x={x(LAST) + 16} y={endY + 44} style={text}>actual</text>
-              </>
-            )}
-
-            {YEARS.map((yr, i) => (
-              <text key={yr.year} x={mid(i)} y={yearY} textAnchor="middle" style={strong}>
-                {narrow ? `’${yearLabel(yr).slice(2)}` : yearLabel(yr)}
-              </text>
-            ))}
-            {ROWS.map((row, k) => {
-              const labelY = narrow ? rowY(k) - 18 : rowY(k)
-              return (
-                <g key={row.label}>
-                  {row.color && <rect x={0} y={labelY - 10} width={10} height={10} rx={3} fill={row.color} />}
-                  <text x={row.color ? 16 : 0} y={labelY} style={k === 0 ? strong : text}>{row.label}</text>
-                  {YEARS.map((yr, i) => (
-                    <text
-                      key={yr.year} x={mid(i)} y={rowY(k)} textAnchor="middle"
-                      style={{ fill: INK, fontSize: k === 0 && !narrow ? 18 : 14, fontWeight: k === 0 ? 700 : 500 }}
-                    >
-                      {row.value(yr)}
-                    </text>
-                  ))}
-                </g>
-              )
-            })}
-
-            {YEARS.map((yr, i) => (
-              <rect
-                key={yr.year} data-year={yr.year} x={x(i)} y={top} width={colW} height={height - top} rx={6}
-                fill="#fff" fillOpacity={active === i ? 0.05 : 0} tabIndex={0} role="img"
-                aria-label={`${yearLabel(yr)}: ${ROWS.map(r => `${r.label} ${r.value(yr)}`).join(', ')}`}
-                style={{ outline: 'none' }}
-                onPointerEnter={() => setActive(i)} onPointerLeave={() => setActive(null)}
-                onClick={() => setActive(i)} onFocus={() => setActive(i)} onBlur={() => setActive(null)}
-              />
-            ))}
-          </svg>
-        )}
-
-        {tip && (
-          <div
-            style={{
-              position: 'absolute', left: tipX, top: top + 8, width: tipW, pointerEvents: 'none', zIndex: 5,
-              background: '#0d0f14', border: '1px solid #2e364a', borderRadius: 8, padding: '10px 12px',
-              fontSize: 13, lineHeight: 1.55, color: MUTED,
-            }}
-          >
-            <b style={{ color: INK }}>{yearLabel(tip)}</b>
-            {tip.split ? (
-              <>
-                <TipRow label="Earnings growth" value={`${signed(tip.split.earningsGrowth)}%`} />
-                {tip.split.earningsGrowthExMeta != null && (
-                  <TipRow label="Without Meta’s one-offs" value={`${signed(tip.split.earningsGrowthExMeta)}%`} />
-                )}
-                <TipRow label="P/E" value={`${Math.round(tip.split.peStart)} to ${Math.round(tip.split.peEnd)}`} />
-              </>
-            ) : (
-              <div>Profits and losses nearly cancelled out, so growth and valuation can’t be separated.</div>
-            )}
-            <b style={{ color: INK, display: 'block', marginTop: 6 }}>Biggest movers, price while held</b>
-            {tip.movers.map(([name, change]) => (
-              <TipRow key={name} label={name} value={`${signed(change)}%`} />
+      {/* Yearly split, in points of return */}
+      <div role="table" style={{ marginTop: 10, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+        <div role="row" style={{ ...GRID, fontWeight: 600 }}>
+          <span role="rowheader" style={{ color: 'var(--text-1)' }}>Return</span>
+          {YEARS.map(y => (
+            <span key={y.year} role="cell" style={{ textAlign: 'center', color: retColor(y.totalReturn) }}>
+              {signed(y.totalReturn)}%
+            </span>
+          ))}
+        </div>
+        {ROWS.map(row => (
+          <div key={row.label} role="row" style={{ ...GRID, color: 'var(--text-2)' }}>
+            <span role="rowheader">{row.label}</span>
+            {YEARS.map(y => (
+              <span key={y.year} role="cell" style={{ textAlign: 'center' }}>{row.value(y)}</span>
             ))}
           </div>
-        )}
+        ))}
+      </div>
+
+      {/* Summary row */}
+      <div className="port-chart-summary" style={{ marginTop: 0 }}>
+        <div className="port-chart-stat">
+          <span className="port-chart-stat-label">$100 became</span>
+          <span className="port-chart-stat-value">${Math.round(endActual)}</span>
+        </div>
+        <div className="port-chart-stat">
+          <span className="port-chart-stat-label">Without valuation changes</span>
+          <span className="port-chart-stat-value">${Math.round(endExValuation)}</span>
+        </div>
       </div>
 
       <p className="disclaimer" style={{ marginTop: 12 }}>
-        Value of $100 invested at the start of 2021. 2025 includes Meta&apos;s one-time tax charge; without it, earnings
-        added 9 points and valuation 19. 2026(E) uses prices on Dec 21, 2026 and consensus for the last quarter.
+        $100 invested at the start of 2021 · Yearly split in points of return · n.m. = profits and losses nearly
+        cancelled out · 2025 includes Meta&apos;s one-time tax charge; without it, earnings added 9 points and
+        valuation 19 · 2026(E) uses prices on Dec 21, 2026 and consensus for the last quarter
       </p>
     </div>
   )

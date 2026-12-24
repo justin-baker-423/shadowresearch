@@ -321,7 +321,11 @@ export default function NikeModelShell({
               ["TV as % of EV",                      f1(M.tvWeight * 100) + "% · " + f1(M.gordon) + "× on FY35E FCF", "var(--amber)"],
               [model.netCash >= 0 ? "(+) Net cash" : "(−) Net debt (FY2025A)", fB(Math.abs(model.netCash)),       model.netCash >= 0 ? "var(--green)" : "var(--red)"],
               ["Equity Value",                       fB(M.equity),                                                 "var(--accent)"],
+              ["(−) PV of cash spent on buybacks",   fB(M.holder.pvBuybacks),                                      "var(--red)"   ],
+              ["(−) PV of dividends paid",           fB(M.holder.pvDividends),                                     "var(--red)"   ],
+              ["Equity left for remaining holders",  fB(M.holder.holderEquity),                                    "var(--accent)"],
               ["÷ FY2035E diluted shares",           fM(lastRow.shares) + " (after buybacks)",                     "var(--text-2)"],
+              ["(+) PV of dividends you receive / share", `$${M.holder.pvDps.toFixed(2)}`,                          "var(--green)" ],
               ["Intrinsic Value / Share",            fShare(M.perShare),                                           scC.color      ],
               ["Current price reference",            `$${model.currentPrice}`,                                     "var(--text-3)"],
               ["Implied upside / (downside)",        `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,                 upCol          ],
@@ -332,6 +336,9 @@ export default function NikeModelShell({
                 <span className="bridge-value" style={{ color: col }}>{v}</span>
               </div>
             ))}
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10 }}>
+              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company. Dividends are counted once, as cash per share, so they are already in the CAGR.
+            </div>
           </div>
 
           <div style={{ marginTop: 10, fontSize: 11, color: "var(--text-3)" }}>

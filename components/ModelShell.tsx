@@ -237,7 +237,9 @@ export default function ModelShell({ model, priceSource }: { model: ModelConfig;
               ["Enterprise Value",                    fB(M.ev, curr),                              "var(--text-1)"],
               [`(+) Net cash (FY${model.baseYear}A)`, `${curr}${f1(model.netCash)}B`,              "var(--green)" ],
               ["Equity Value",                        fB(M.equity, curr),                          "var(--accent)"],
-              ["÷ Shares (post-buyback)",             f1(M.rows[9].shares) + "B",                  "var(--text-2)"],
+              ["(−) PV of cash spent on buybacks",    fB(M.holder.pvBuybacks, curr),               "var(--red)"   ],
+              ["Equity left for remaining holders",   fB(M.holder.holderEquity, curr),             "var(--accent)"],
+              ["÷ Shares left after buybacks",        Math.round(M.rows[9].shares * 1000) + "M",   "var(--text-2)"],
               ["Intrinsic Value / Share",             fShare(M.perShare, curr),                    scColors.color ],
               ["Current price reference",             `${curr}${model.currentPrice}`,              "var(--text-3)"],
               ["Implied upside / (downside)",         `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`, upCol        ],
@@ -248,6 +250,10 @@ export default function ModelShell({ model, priceSource }: { model: ModelConfig;
                 <span className="bridge-value" style={{ color: col }}>{v}</span>
               </div>
             ))}
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10 }}>
+              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company.
+              {!model.buybackPE && " This model sets a yearly share reduction but no price, so buybacks are priced at fair value."}
+            </div>
           </div>
 
           {/* legend */}
@@ -389,6 +395,7 @@ export default function ModelShell({ model, priceSource }: { model: ModelConfig;
                     ]
                   : [
                       ["Annual buyback rate", fPct(model.buybackRate) + "/yr share count reduction"],
+                      ["Repurchase price", "Fair value (model equity value ÷ shares in that year)"],
                     ]
                 ),
                 [`${model.baseYear + 10}E shares`, f1(runDCF(model, "base", model.waccDefault, model.termGrowth).rows[9].shares) + "B"],

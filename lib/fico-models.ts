@@ -16,6 +16,7 @@
 //  Net buybacks (net of SBC dilution):
 //    BuybackCapacity = FCF − SBC   [SBC add-back in FCF ≠ cash retained]
 //    SharesRetiredNet = BuybackCapacity / buybackPrice
+//    Value per share  = (Equity − PV of FCF spent) / ending shares
 //
 //  SOTP valuations:
 //    Scores standalone EV   = Σ PV(ScoresOpIncome × (1−tax)) + PV(TV)

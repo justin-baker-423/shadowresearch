@@ -6,23 +6,21 @@
 //  Net income   = EBIT × (1 − tax)        [net cash is small, so ≈ NOPAT]
 //  FCF          = net income × fcfConversion
 //
-//  Two separate routes to a 10-year return. They are never combined:
-//
 //  1. DCF (headline)
 //     Equity   = Σ PV(FCF) + PV(TV) + net cash
-//     perShare = Equity ÷ TODAY'S diluted shares
+//     EPS(t)   = net income ÷ beginning-of-year shares
+//     price(t) = buybackPE × EPS(t)
+//     retired  = FCF(t) ÷ price(t)
+//     perShare = (Equity − Σ PV(FCF spent on buybacks)) ÷ ENDING shares
 //     CAGR     = (perShare × (1+w)^10 ÷ price)^(1/10) − 1
-//     The DCF already counts every dollar of FCF. Dividing it by the
-//     post-buyback share count as well would count that cash twice.
+//     The buyback cash comes out before dividing (see buyback-value.ts).
 //
-//  2. Buyback cross-check
-//     EPS(t)    = net income ÷ beginning-of-year shares
-//     price(t)  = buybackPE × EPS(t)
-//     retired   = FCF(t) ÷ price(t)
-//     CAGR      = (exitPE × EPS(year 10) ÷ price)^(1/10) − 1
+//  2. Exit-multiple cross-check
+//     CAGR     = (exitPE × EPS(year 10) ÷ price)^(1/10) − 1
 // ─────────────────────────────────────────────────────────────────
 
 import type { NvrModelConfig } from "./nvr-models"
+import { holderValue, type HolderValue } from "./buyback-value"
 
 export interface NvrInputs {
   grossMargin:   number
@@ -56,7 +54,8 @@ export interface NvrResult {
   pvTv:         number
   ev:           number
   equity:       number
-  perShare:     number   // ÷ today's shares
+  perShare:     number
+  holder:       HolderValue   // how equity becomes value per share, after buybacks
   gordon:       number
   tvWeight:     number
   updown:       number   // % vs current price
@@ -112,14 +111,18 @@ export function runNvrDCF(model: NvrModelConfig, inp: NvrInputs): NvrResult {
   const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
   const ev       = sumPvFcf + pvTv
   const equity   = ev + model.netCash
-  const perShare = equity / sharesOut
+  const holder   = holderValue({
+    equity, wacc, endingShares: last.sharesEnd,
+    buybacks: rows.map(r => (r.sharesRetired > 0 ? r.fcf : 0)),
+  })
+  const perShare = holder.perShare
 
   const cagr = (end: number) =>
     end > 0 && currentPrice > 0 ? Math.pow(end / currentPrice, 0.1) - 1 : 0
   const exitPrice = model.exitPE * last.eps
 
   return {
-    rows, sumPvFcf, pvTv, ev, equity, perShare, gordon,
+    rows, sumPvFcf, pvTv, ev, equity, perShare, holder, gordon,
     tvWeight:    ev > 0 ? pvTv / ev : 0,
     updown:      (perShare / currentPrice - 1) * 100,
     impliedCAGR: cagr(perShare * Math.pow(1 + wacc, 10)),

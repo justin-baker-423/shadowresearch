@@ -328,7 +328,9 @@ export default function MetaModelShell({
               ["Enterprise Value",                      fB(M.ev),                                          "var(--text-1)"],
               [`(+) Net cash (FY${model.baseYear}A)`,   `$${f1(model.netCash)}B`,                          "var(--green)" ],
               ["Equity Value",                          fB(M.equity),                                      "var(--accent)"],
-              ["÷ Shares (post-buyback)",               f1(finalRow.shares) + "B",                         "var(--text-2)"],
+              ["(−) PV of cash spent on buybacks",      fB(M.holder.pvBuybacks),                           "var(--red)"   ],
+              ["Equity left for remaining holders",     fB(M.holder.holderEquity),                         "var(--accent)"],
+              ["÷ Shares left after buybacks",          Math.round(finalRow.shares * 1000) + "M",          "var(--text-2)"],
               ["Intrinsic Value / Share",               fShare(M.perShare),                                scColors.color ],
               ["Current price reference",               `$${model.currentPrice}`,                          "var(--text-3)"],
               ["Implied upside / (downside)",           `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,     upCol          ],
@@ -340,6 +342,10 @@ export default function MetaModelShell({
                 <span className="bridge-value" style={{ color: col }}>{v}</span>
               </div>
             ))}
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10 }}>
+              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company.
+              This model sets a yearly share reduction but no price, so buybacks are priced at fair value.
+            </div>
           </div>
 
           {/* phase legend */}
@@ -530,6 +536,7 @@ export default function MetaModelShell({
                 ["Base capex path (2027→35)", model.scenarios.base.capexPct.map(c => fPct(c)).join(" → ")],
                 ["Default ROIC",              fPct(model.roicDefault) + " (adjustable via slider)"],
                 ["Buyback schedule",          model.buybackSchedule.map(b => fPct(b)).join(" → ")],
+                ["Buyback price",             "Fair value (model equity value ÷ shares in that year)"],
                 ["Shares outstanding",        model.sharesOut + "B diluted"],
               ],
             },

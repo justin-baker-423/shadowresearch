@@ -33,13 +33,14 @@
 //  Capital allocation (cash-floor buybacks): a cash balance is tracked
 //  year-by-year, building by levered FCF (UFCF − after-tax net interest).
 //  Netflix holds 2 months of revenue (rev ÷ 6) as cash; ALL cash above
-//  that floor sweeps into repurchases at 25× that year's EPS. Terminal
-//  equity value is divided by the reduced ending share count (long-term
-//  holder accretion). Net income (EBIT − net interest, taxed) prices the
-//  buyback; the DCF's EV itself stays on unlevered FCF.
+//  that floor sweeps into repurchases at 25× that year's EPS. The
+//  cash spent comes out of equity value, and the rest is divided by the
+//  reduced ending share count (see buyback-value.ts). Net income
+//  (EBIT − net interest, taxed) prices the buyback; the DCF's EV itself stays on unlevered FCF.
 // ─────────────────────────────────────────────────────────────────
 
 import type { NetflixModelConfig, Scenario } from "./netflix-models"
+import { holderValue, type HolderValue } from "./buyback-value"
 
 export interface NetflixDCFRow {
   year:            number
@@ -82,6 +83,7 @@ export interface NetflixDCFResult {
   ev:          number
   equity:      number
   perShare:    number
+  holder:      HolderValue   // how equity becomes value per share, after buybacks
   updown:      number   // % vs current price
   tvWeight:    number   // pvTv / ev
   gordon:      number   // terminal multiple
@@ -214,13 +216,16 @@ export function runNetflixDCF(
   const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
   const ev       = sumPvFcf + pvTv
   const equity   = ev + netCash
-  const perShare = equity / rows[9].shares   // divided by reduced (post-buyback) share count
+  const holder   = holderValue({
+    equity, wacc, endingShares: rows[9].shares, buybacks: rows.map(r => r.buyback),
+  })
+  const perShare = holder.perShare
 
   const fvYear10    = perShare * Math.pow(1 + wacc, 10)
   const impliedCAGR = Math.pow(fvYear10 / currentPrice, 0.1) - 1
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare,
+    rows, pvTv, sumPvFcf, ev, equity, perShare, holder,
     updown:      (perShare / currentPrice - 1) * 100,
     tvWeight:    pvTv / ev,
     gordon,

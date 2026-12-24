@@ -22,6 +22,7 @@
 //    BuybackCapacity   = FCF − SBC(t)
 //    BuybackPrice(t)   = 40 × EPS(t)  [EPS = NetIncome / beginning-of-year shares]
 //    NetSharesRetired  = BuybackCapacity / BuybackPrice(t)
+//    Value / share     = (Equity − Σ PV(FCF)) / ending shares   [see buyback-value.ts]
 //
 //  SOTP standalone segment EVs:
 //    Scores EV   = Σ PV(ScoresOpIncome × (1−tax)) + PV(TV_scores)
@@ -30,6 +31,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 import type { FicoModelConfig, FicoScenario } from "./fico-models"
+import { holderValue, type HolderValue } from "./buyback-value"
 
 export interface FicoRow {
   year: number
@@ -91,6 +93,7 @@ export interface FicoSotpResult {
   ev:                 number
   equity:             number
   perShare:           number
+  holder:             HolderValue   // how equity becomes value per share, after buybacks
   updown:             number
 
   // ── Corp bridge ───────────────────────────────────────────────
@@ -116,7 +119,7 @@ function calcFicoSotp(
   rows: FicoRow[]
   scoresSumPvPostTax: number; scoresPvTv: number; scoresEv: number
   softwareSumPvPostTax: number; softwarePvTv: number; softwareEv: number
-  sumPvFcf: number; pvTv: number; ev: number; equity: number; perShare: number; gordon: number
+  sumPvFcf: number; pvTv: number; ev: number; equity: number; perShare: number; holder: HolderValue; gordon: number
 } {
   const {
     scoresBaseRev, scoresFixedCosts, scoresFixedCostGrowth,
@@ -207,13 +210,18 @@ function calcFicoSotp(
 
   const ev       = sumPvFcf + pvTv
   const equity   = ev - netDebt
-  const perShare = equity / lastRow.shares
+  // All FCF is spent: the SBC part offsets new stock-comp shares and the rest
+  // (buybackCapacity) shrinks the count, so the full amount leaves the company.
+  const holder   = holderValue({
+    equity, wacc, endingShares: lastRow.shares, buybacks: rows.map(r => Math.max(r.totalFcf, 0)),
+  })
+  const perShare = holder.perShare
 
   return {
     rows,
     scoresSumPvPostTax, scoresPvTv, scoresEv,
     softwareSumPvPostTax, softwarePvTv, softwareEv,
-    sumPvFcf, pvTv, ev, equity, perShare, gordon,
+    sumPvFcf, pvTv, ev, equity, perShare, holder, gordon,
   }
 }
 
@@ -252,7 +260,7 @@ export function runFicoSotp(
     rows, scoresEv, softwareEv,
     scoresSumPvPostTax, scoresPvTv,
     softwareSumPvPostTax, softwarePvTv,
-    sumPvFcf, pvTv, ev, equity, perShare, gordon,
+    sumPvFcf, pvTv, ev, equity, perShare, holder, gordon,
   } = inner
 
   const fvYear10    = perShare * Math.pow(1 + wacc, 10)
@@ -268,7 +276,7 @@ export function runFicoSotp(
     rows,
     scoresSumPvPostTax, scoresPvTv, scoresEv,
     softwareSumPvPostTax, softwarePvTv, softwareEv,
-    sumPvFcf, pvTv, ev, equity, perShare,
+    sumPvFcf, pvTv, ev, equity, perShare, holder,
     updown:      (perShare / model.currentPrice - 1) * 100,
     corpBridge:  ev - scoresEv - softwareEv,
     tvWeight:    ev > 0 ? pvTv / ev : 0,

@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 import type { NikeModelConfig, NikeScenarioConfig } from "./nike-models"
+import { holderValue, type HolderValue } from "./buyback-value"
 
 export type NikeScenario = "bear" | "base" | "bull"
 
@@ -54,7 +55,8 @@ export interface NikeResult {
   sumPvFcf:     number   // Σ PV(FCF)
   ev:           number   // Enterprise value
   equity:       number   // Equity value (EV + netCash)
-  perShare:     number   // Equity / year-10 shares
+  perShare:     number   // equity left after buybacks and dividends / year-10 shares + PV(DPS)
+  holder:       HolderValue   // how equity becomes value per share, after buybacks
   updown:       number   // % vs current price
   tvWeight:     number   // PV(TV) / EV
   gordon:       number   // TV multiple
@@ -132,8 +134,13 @@ export function runNikeDCF(
   const ev       = sumPvFcf + pvTv
   const equity   = ev + model.netCash         // netCash < 0 = net debt
 
-  // Use year-10 shares (reduced by buybacks) for per-share value
-  const perShare = equity / rows[9].shares
+  const holder   = holderValue({
+    equity, wacc, endingShares: rows[9].shares,
+    buybacks:       rows.map(r => r.buybackCapacity),
+    totalDividends: rows.map(r => r.totalDiv),
+    dps:            rows.map(r => r.dps),
+  })
+  const perShare = holder.perShare
 
   // Implied CAGR: fair value accreted at WACC over 10 years → return from today's price
   const fvYear10    = perShare * Math.pow(1 + wacc, 10)
@@ -145,7 +152,7 @@ export function runNikeDCF(
   }, 0) / rows.length
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare,
+    rows, pvTv, sumPvFcf, ev, equity, perShare, holder,
     updown:   (perShare / model.currentPrice - 1) * 100,
     tvWeight: pvTv / ev,
     gordon,

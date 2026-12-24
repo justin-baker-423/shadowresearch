@@ -393,6 +393,14 @@ export default function FicoModelShell({
               </span>
             </div>
             <div className="bridge-row">
+              <span className="bridge-label">(−) PV of cash spent on buybacks (all FCF, including the part that offsets SBC)</span>
+              <span className="bridge-value" style={{ color: "var(--red)" }}>({fB(M.holder.pvBuybacks)})</span>
+            </div>
+            <div className="bridge-row">
+              <span className="bridge-label">Equity left for remaining holders</span>
+              <span className="bridge-value" style={{ color: "var(--accent)" }}>{fB(M.holder.holderEquity)}</span>
+            </div>
+            <div className="bridge-row">
               <span className="bridge-label">÷ Diluted shares (year 10, net of buybacks)</span>
               <span className="bridge-value" style={{ color: "var(--text-2)" }}>
                 {fM(sharesYear10)} ({fM(model.sharesOut)} today − {fM(sharesRetired10yr)} net retired)
@@ -649,7 +657,7 @@ export default function FicoModelShell({
             </span>
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Buyback price = ${model.currentPrice.toLocaleString()} × (1+termG)^year (conservative: grows at terminal rate only) ·
+            Buyback price = 40× that year&apos;s EPS, on beginning-of-year shares ·
             FY2024 actual: 606K shares at avg ~$1,366 · Share count down ~22% since FY2019 · Negative book equity: feature, not bug
           </div>
           <div style={{ overflowX: "auto" }}>
@@ -897,7 +905,7 @@ export default function FicoModelShell({
                 ["Corporate bridge",           "Total integrated EV − Scores EV − Software EV = PV of net corporate drag (G&A, interest, capex, D&A, SBC)"],
                 ["Integrated FCF",             "NetIncome + D&A + SBC − Capex (standard unlevered FCF build)"],
                 ["SBC treatment",              "SBC added back in FCF (GAAP accounting) but creates new shares → net buybacks = FCF − SBC"],
-                ["Buyback price",              `$${model.currentPrice.toLocaleString()} × (1+termG)^year — conservative; grows at terminal rate only`],
+                ["Buyback price",              "40× that year's EPS, on beginning-of-year shares"],
                 ["Corp G&A growth",            `${fPct(model.corpGrowthRate)}/yr — GDP-like inflation on $${(model.corpGandABase * 1000).toFixed(0)}M base`],
                 ["Interest expense",           `$${(model.interestExpense * 1000).toFixed(0)}M fixed — $3.37B net debt × ~5% average rate`],
                 ["D&A",                        `$${(model.dnaAnnual * 1000).toFixed(0)}M fixed annual add-back`],
@@ -953,7 +961,7 @@ export default function FicoModelShell({
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · All figures in USD ·
         Two-segment SOTP DCF · Scores: pricing moat + fixed-cost leverage · Software: SaaS margin recovery ·
-        Net buybacks = FCF − SBC · Per-share uses year-10 diluted count ·
+        Net buybacks = FCF − SBC · Value/share = (equity − PV of FCF spent on buybacks) ÷ year-10 diluted count ·
         FY2025A actuals from SEC filings and public data · Updated {model.lastUpdated}
       </div>
     </div>

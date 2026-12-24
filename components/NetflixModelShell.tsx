@@ -341,7 +341,9 @@ export default function NetflixModelShell({
               ["Enterprise Value",                       fB(M.ev),                                          "var(--text-1)"],
               [`(−) Net debt (FY${model.baseYear}A)`,    `$${f1(model.netCash)}B`,                          "var(--red)"   ],
               ["Equity Value",                           fB(M.equity),                                      "var(--accent)"],
-              ["÷ Shares (post-buyback, 2035E)",         f2(finalRow.shares) + "B",                         "var(--text-2)"],
+              ["(−) PV of cash spent on buybacks",       fB(M.holder.pvBuybacks),                           "var(--red)"   ],
+              ["Equity left for remaining holders",      fB(M.holder.holderEquity),                         "var(--accent)"],
+              ["÷ Shares left after buybacks, 2035E",    f2(finalRow.shares) + "B",                         "var(--text-2)"],
               ["Intrinsic Value / Share",                fShare(M.perShare),                                scColors.color ],
               ["Current price reference",                `$${model.currentPrice}`,                          "var(--text-3)"],
               ["Implied upside / (downside)",            `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,      upCol          ],
@@ -353,6 +355,9 @@ export default function NetflixModelShell({
                 <span className="bridge-value" style={{ color: col }}>{v}</span>
               </div>
             ))}
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10 }}>
+              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company.
+            </div>
           </div>
         </div>
       )}

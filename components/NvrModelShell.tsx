@@ -118,10 +118,10 @@ export default function NvrModelShell({ model, priceSource }: {
     {
       label: "10-yr Implied CAGR", value: fSign(M.impliedCAGR),
       color: M.impliedCAGR >= HURDLE ? "var(--green)" : "var(--amber)",
-      sub: `DCF route · hurdle ${fPct(HURDLE)}`,
+      sub: `DCF · hurdle ${fPct(HURDLE)}`,
     },
     {
-      label: "Buyback Route CAGR", value: fSign(M.buybackCAGR), color: "var(--purple)",
+      label: "Exit Multiple CAGR", value: fSign(M.buybackCAGR), color: "var(--purple)",
       sub: `${model.exitPE}× ${last.year}E EPS of ${fUsd(last.eps)}`,
     },
     {
@@ -267,7 +267,9 @@ export default function NvrModelShell({ model, priceSource }: {
               ["Enterprise value (PV FCF + PV TV)", fB(M.ev), "var(--text-1)"],
               ["(+) Net cash, Sep 30, 2026", fM(model.netCash), "var(--green)"],
               ["(=) Intrinsic equity value", fB(M.equity), "var(--accent)"],
-              ["÷ Diluted shares today (not the post-buyback count)", fSh(model.sharesOut), "var(--text-2)"],
+              ["(−) PV of cash spent on buybacks", fB(M.holder.pvBuybacks), "var(--red)"],
+              ["Equity left for remaining holders", fB(M.holder.holderEquity), "var(--accent)"],
+              [`÷ Diluted shares left in ${last.year}`, fSh(last.sharesEnd), "var(--text-2)"],
               ["Intrinsic value / share", fUsd(M.perShare), color],
               ["Current price", fUsd(model.currentPrice), "var(--text-3)"],
               ["Implied upside / (downside)", `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`, upCol],
@@ -286,9 +288,10 @@ export default function NvrModelShell({ model, priceSource }: {
       {tab === "buybacks" && (
         <div>
           <p style={{ fontSize: 12, color: "var(--text-2)", maxWidth: 720, marginBottom: 16, lineHeight: 1.6 }}>
-            This is a second route to the return, separate from the DCF. The DCF already counts all of the free cash flow, so its value is
-            divided by today&apos;s shares. Here the same cash retires shares instead, and the return comes from higher EPS at
-            a {model.exitPE}× exit multiple. The stock trades at {f1(ttmPE)}× trailing EPS today.
+            All free cash flow buys back stock, so remaining holders are paid through a bigger slice of the company. The DCF takes the
+            cash spent ({fB(M.holder.pvBuybacks)} in today&apos;s money) out of equity value, then divides by the {fSh(last.sharesEnd)} shares left.
+            The return at the bottom of this tab is a cross-check that skips the DCF: year-10 EPS at a {model.exitPE}× exit multiple.
+            The stock trades at {f1(ttmPE)}× trailing EPS today.
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14, marginBottom: 22 }}>
             <SegmentChart title="EPS" years={M.rows.map(r => r.year)} unit="$" series={[{ label: "EPS", data: M.rows.map(r => r.eps), color: C.purple }]} />
@@ -321,7 +324,7 @@ export default function NvrModelShell({ model, priceSource }: {
             </table>
           </div>
           <div className="bridge-card">
-            <div className="section-label">Buyback Route → Return</div>
+            <div className="section-label">Exit Multiple → Return</div>
             {[
               [`${last.year}E EPS`, fUsd(last.eps), "var(--purple)"],
               [`× Exit multiple`, `${model.exitPE}×`, "var(--text-2)"],
@@ -356,7 +359,7 @@ export default function NvrModelShell({ model, priceSource }: {
             colSel={inp.wacc} rowSel={inp.termG} colFmt={fPct} rowFmt={fPct} color={color}
           />
           <ReturnGrid
-            title="10-yr CAGR (buyback route): Gross margin × buyback P/E" corner="Buyback P/E ↓ / Gross margin →"
+            title="10-yr CAGR (exit multiple): Gross margin × buyback P/E" corner="Buyback P/E ↓ / Gross margin →"
             note={`Cheaper repurchases retire more shares. The exit multiple stays at ${model.exitPE}×.`}
             cols={[0.16, 0.18, 0.20, 0.22, 0.25]} rows={[10, 12.5, 15, 17.5, 20]}
             cell={(buybackPE, grossMargin) => runNvrDCF(model, { ...inp, buybackPE, grossMargin }).buybackCAGR}
@@ -373,7 +376,7 @@ export default function NvrModelShell({ model, priceSource }: {
                   <div className="sc-card-label" style={{ color: mt.color }}>{cap(s)} · {fPct(model.scenarios[s].grossMargin)} GM</div>
                   <div className="sc-card-value" style={{ color: mt.color }}>{fUsd(r.perShare)}</div>
                   <div className="sc-card-updown" style={{ color: "var(--text-2)" }}>{r.updown > 0 ? "+" : ""}{f1(r.updown)}% vs {fUsd(model.currentPrice)}</div>
-                  <div className="sc-card-stat">10-yr CAGR: {fPct(r.impliedCAGR)} (DCF) · {fPct(r.buybackCAGR)} (buybacks)</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fPct(r.impliedCAGR)} (DCF) · {fPct(r.buybackCAGR)} (exit multiple)</div>
                   <div className="sc-card-stat">{r.rows[9].year}E EPS: {fUsd(r.rows[9].eps)}</div>
                   <div className="sc-card-stat">{model.scenarios[s].note}</div>
                 </div>
@@ -405,7 +408,7 @@ export default function NvrModelShell({ model, priceSource }: {
                 ["FCF / net income", `${fPct(model.fcfConversion)}. For 2017–25, operating cash flow less capex and stock comp was 88% of net income`],
                 ["Without the stock comp deduction", "About 94%. Stock comp is deducted because it is paid in new shares"],
                 ["Buybacks", `100% of FCF, at ${model.buybackPE}× the model year's EPS (beginning-of-year shares)`],
-                ["Exit multiple", `${model.exitPE}×, used only in the buyback route. Trailing P/E today is ${f1(ttmPE)}×`],
+                ["Exit multiple", `${model.exitPE}×, used only in the exit-multiple cross-check. Trailing P/E today is ${f1(ttmPE)}×`],
               ],
             },
             {
@@ -437,7 +440,7 @@ export default function NvrModelShell({ model, priceSource }: {
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice ·
-        Value/share = (Σ PV FCF + PV terminal + net cash) ÷ today&apos;s diluted shares ·
+        Value/share = (Σ PV FCF + PV terminal + net cash − PV of buyback cash) ÷ year-10 diluted shares ·
         Updated {model.lastUpdated}
       </div>
     </div>

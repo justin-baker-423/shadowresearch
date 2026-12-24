@@ -41,7 +41,6 @@ import { runAnthropicDCF } from "@/lib/anthropic-engine"
 import { runAmazonSotp } from "@/lib/amazon-engine"
 import { NVR_MODELS } from "@/lib/nvr-models"
 import { runNvrDCF, nvrInputs } from "@/lib/nvr-engine"
-import { fetchDividendRates } from "@/lib/portfolio/prices"
 
 export const metadata: Metadata = {
   title: "Shadow Research",
@@ -104,11 +103,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const prices = new Map(uniqueTickers.map((t, i) => [t, priceResults[i]]))
   const fx = prices.get('EURUSD=X') ?? 1.08
 
-  // Live forward dividend rates (per share, quote-native currency) for the
-  // generic models. Keyed by ticker; absent for non-dividend payers (e.g. CMG).
-  // Updates automatically when a company declares a new dividend.
-  const dividendRates = await fetchDividendRates(MODELS.map(m => m.ticker))
-
   const items: SidebarItem[] = []
 
   for (const m of MODELS) {
@@ -117,14 +111,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       ? { ...m, currency: 'USD' as const, currentPrice: livePrice ?? parseFloat((m.currentPrice * fx).toFixed(2)), baseRevenue: parseFloat((m.baseRevenue * fx).toFixed(1)), netCash: parseFloat((m.netCash * fx).toFixed(2)) }
       : livePrice ? { ...m, currentPrice: livePrice } : m
     const r = runDCF(adj, "base", adj.waccDefault, adj.termGrowth)
-    // dividendRate (e.g. SAP ADR) is USD, matching adj.currentPrice's USD basis.
-    const divRate = dividendRates.get(m.ticker)
-    const divYield = divRate && adj.currentPrice ? divRate / adj.currentPrice : null
-    items.push({
-      slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor,
-      cagr: r.impliedCAGR,
-      ...(divYield ? { divYield, extraInfo: `+ ${(divYield * 100).toFixed(1)}% Div` } : {}),
-    })
+    // The value per share already counts all FCF, so no dividend yield is added on top.
+    items.push({ slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor, cagr: r.impliedCAGR })
   }
 
   for (const m of META_MODELS) {
@@ -177,12 +165,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   for (const m of NIKE_MODELS) {
     const adj = prices.get(m.ticker) ? { ...m, currentPrice: prices.get(m.ticker)! } : m
     const r = runNikeDCF(adj, "base", adj.waccDefault, adj.termGrowth)
-    items.push({
-      slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor,
-      cagr: r.impliedCAGR,
-      divYield: r.avgDivYield,
-      extraInfo: `+ ${(r.avgDivYield * 100).toFixed(1)}% Div`,
-    })
+    // Dividends are already in the value per share, so no yield is added on top.
+    items.push({ slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor, cagr: r.impliedCAGR })
   }
 
   for (const m of TSM_MODELS) {

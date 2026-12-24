@@ -297,7 +297,9 @@ export default function SnowflakeModelShell({
               ["Enterprise Value",                   fB(M.ev),                                    "var(--accent)"],
               ["(+) Net cash (FY26A)",                `$${model.netCash}B`,                        "var(--green)" ],
               ["Equity Value",                        fB(M.equity),                               "var(--accent)"],
-              ["÷ Shares (FY36E post buybacks)",      fM(lastRow.sharesEnd),                       "var(--text-2)"],
+              ["(−) PV of cash spent on buybacks",    fB(M.holder.pvBuybacks),                     "var(--red)"   ],
+              ["Equity left for remaining holders",   fB(M.holder.holderEquity),                   "var(--accent)"],
+              ["÷ Shares (FY36E, after SBC and buybacks)", fM(lastRow.sharesEnd),                  "var(--text-2)"],
               ["Intrinsic Value / Share",             fShare(M.perShare),                         scColors.color ],
               ["Current price reference",            `$${Math.round(model.currentPrice)}`,         "var(--text-3)"],
               ["Implied upside / (downside)",        `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`, upCol         ],
@@ -308,6 +310,9 @@ export default function SnowflakeModelShell({
                 <span className="bridge-value" style={{ color: col }}>{v}</span>
               </div>
             ))}
+            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10 }}>
+              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company.
+            </div>
           </div>
 
           {/* Scenario compare strip */}

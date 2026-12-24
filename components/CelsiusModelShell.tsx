@@ -259,7 +259,9 @@ export default function CelsiusModelShell({
               ["Enterprise Value",                   fB(M.ev),                                             "var(--text-1)"],
               ["(−) Net debt (FY2025A)",              "−$0.3B",                                             "var(--red)"   ],
               ["Equity Value",                        fB(M.equity),                                         "var(--accent)"],
-              ["÷ Shares (post-buyback, 2035E)",      f1(M.rows[9].shares * 1000) + "M",                    "var(--text-2)"],
+              ["(−) PV of cash spent on buybacks",    fB(M.holder.pvBuybacks),                              "var(--red)"   ],
+              ["Equity left for remaining holders",   fB(M.holder.holderEquity),                            "var(--accent)"],
+              ["÷ Shares left after buybacks, 2035E", f1(M.rows[9].shares * 1000) + "M",                    "var(--text-2)"],
               ["Intrinsic Value / Share",             fShare(M.perShare),                                   scColors.color ],
               ["Current price reference",             `$${model.currentPrice}`,                             "var(--text-3)"],
               ["Implied upside / (downside)",         `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,         upCol          ],
@@ -276,6 +278,8 @@ export default function CelsiusModelShell({
               <br />
               Shares: 256.9M common + 22.0M Series A converts + 11.3M Series B converts + 4.4M options/RSUs = 294.6M fully diluted.
               Preferred treated as equity (not debt) per Note 14: most likely settlement is conversion to common stock.
+              <br />
+              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company.
             </div>
           </div>
 

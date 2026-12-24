@@ -22,6 +22,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 import type { MetaModelConfig, Scenario } from "./meta-models"
+import { holderValue, fairValueBuybacks, type HolderValue } from "./buyback-value"
 
 export interface MetaDCFRow {
   year:        number
@@ -48,6 +49,7 @@ export interface MetaDCFResult {
   ev:          number
   equity:      number
   perShare:    number
+  holder:      HolderValue   // how equity becomes value per share, after buybacks
   updown:      number   // % vs current price
   tvWeight:    number   // pvTv / ev
   gordon:      number   // terminal multiple
@@ -162,13 +164,18 @@ export function runMetaDCF(
   const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
   const ev       = sumPvFcf + pvTv
   const equity   = ev + netCash
-  const perShare = equity / rows[9].shares
+  // The schedule sets share counts but no price, so buybacks are priced at fair value
+  const holder   = holderValue({
+    equity, wacc, endingShares: rows[9].shares,
+    buybacks: fairValueBuybacks(equity, wacc, sharesOut, rows.map(r => r.shares)),
+  })
+  const perShare = holder.perShare
 
   const fvYear10    = perShare * Math.pow(1 + wacc, 10)
   const impliedCAGR = Math.pow(fvYear10 / currentPrice, 0.1) - 1
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare,
+    rows, pvTv, sumPvFcf, ev, equity, perShare, holder,
     updown:      (perShare / currentPrice - 1) * 100,
     tvWeight:    pvTv / ev,
     gordon,

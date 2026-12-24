@@ -66,7 +66,7 @@ export interface NvrModelConfig {
   taxRate:       number
   fcfConversion: number   // FCF / net income, after stock comp and growth reinvestment
   buybackPE:     number   // repurchase price = buybackPE × model-year EPS
-  exitPE:        number   // year-10 multiple, buyback cross-check only
+  exitPE:        number   // year-10 multiple, exit-multiple cross-check only
 
   // ── valuation ─────────────────────────────────────────────────
   termGrowth:   number

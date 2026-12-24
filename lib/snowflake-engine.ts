@@ -25,10 +25,11 @@
 //
 //  Equity bridge:
 //    Equity = Σ PV(FCF) + PV(TV) + netCash
-//    Value/share = Equity / shares(FY36)
+//    Value/share = (Equity − Σ PV(FCF spent on buybacks)) / shares(FY36)
 // ─────────────────────────────────────────────────────────────────
 
 import type { SnowflakeModelConfig, Scenario } from "./snowflake-models"
+import { holderValue, type HolderValue } from "./buyback-value"
 
 export interface SnowflakeRow {
   year:     number
@@ -68,7 +69,8 @@ export interface SnowflakeResult {
   sumPvFcf:   number   // Σ PV(FCF) over explicit period
   ev:         number   // sumPvFcf + pvTv
   equity:     number   // ev + netCash
-  perShare:   number   // equity / FY36 shares
+  perShare:   number   // (equity − PV of buyback cash) / FY36 shares
+  holder:     HolderValue   // how equity becomes value per share, after buybacks
   updown:     number   // % vs currentPrice
   tvWeight:   number   // pvTv / ev
   exitMultiple: number
@@ -153,14 +155,17 @@ export function runSnowflakeDCF(
   const sumPvFcf   = rows.reduce((s, r) => s + r.pvFcf, 0)
   const ev         = sumPvFcf + pvTv
   const equity     = ev + netCash
-  const perShare   = equity / rows[9].sharesEnd
+  const holder     = holderValue({
+    equity, wacc, endingShares: rows[9].sharesEnd, buybacks: rows.map(r => r.fcf),
+  })
+  const perShare   = holder.perShare
 
   // ── Implied CAGR (fair value accreted at WACC from today's price) ──
   const fvYear10   = perShare * Math.pow(1 + wacc, 10)
   const impliedCAGR = Math.pow(fvYear10 / currentPrice, 0.1) - 1
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare,
+    rows, pvTv, sumPvFcf, ev, equity, perShare, holder,
     updown:      (perShare / currentPrice - 1) * 100,
     tvWeight:    pvTv / ev,
     exitMultiple,

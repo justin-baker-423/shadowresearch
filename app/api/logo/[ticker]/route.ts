@@ -40,6 +40,7 @@ const TICKER_DOMAINS: Record<string, string> = {
   COST: 'costco.com',
   ANT:  'anthropic.com',
   'BRK-B': 'berkshirehathaway.com',
+  NVR:  'nvrinc.com',
   // GDP+ stalwarts page
   XOM:  'exxonmobil.com',
   VLO:  'valero.com',

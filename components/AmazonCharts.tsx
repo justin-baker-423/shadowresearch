@@ -1,6 +1,6 @@
 "use client"
-// Small chart.js wrappers for the Amazon SOTP segment tabs.
-// One y-axis per chart (no dual axes); values in $B or %.
+// Small chart.js wrappers for the Amazon SOTP segment tabs, also used by NVR.
+// One y-axis per chart (no dual axes); values in $B, %, $ per share or millions.
 
 import {
   Chart as ChartJS,
@@ -33,14 +33,16 @@ export interface Series {
 
 export function SegmentChart({ title, years, series, unit, stacked = false, height = 220 }: {
   title: string
-  years: number[]
+  years: (number | string)[]
   series: Series[]
-  unit: "$B" | "%"
+  unit: "$B" | "%" | "$" | "M"
   stacked?: boolean
   height?: number
 }) {
   const fmt = (v: number) =>
     unit === "%" ? `${v.toFixed(1)}%`
+      : unit === "$" ? `$${Math.round(v).toLocaleString("en-US")}`
+      : unit === "M" ? `${v.toFixed(2)}M`
       : (v < 0 ? "−" : "") + (Math.abs(v) >= 1000 ? `$${(Math.abs(v) / 1000).toFixed(2)}T` : `$${Math.round(Math.abs(v))}B`)
 
   const data = {

@@ -73,7 +73,7 @@ function cagrForTicker(ticker: string, livePrice: number): number | null {
     const netflixModel = NETFLIX_MODELS.find(m => m.ticker === ticker.toUpperCase())
     if (netflixModel) {
       const m = { ...netflixModel, currentPrice: livePrice }
-      return runNetflixDCF(m, 'base', m.waccDefault, m.termGrowth).impliedCAGR
+      return runNetflixDCF(m, 'base', m.waccDefault, m.exitPE).impliedCAGR
     }
 
     // ── FICO (two-segment SOTP; lookup by ticker not slug) ─────
@@ -82,7 +82,7 @@ function cagrForTicker(ticker: string, livePrice: number): number | null {
       const m = { ...ficoModel, currentPrice: livePrice }
       const b = m.scenarios.base
       return runFicoSotp(m, b.scoresPriceGrowth, m.scoresVolumeGrowth, b.softwareGrowth,
-        b.softwareMarginTarget, m.waccDefault, m.termGrowth).impliedCAGR
+        b.softwareMarginTarget, m.waccDefault, m.exitPE).impliedCAGR
     }
 
     // ── Anthropic (compute-driven; lookup by ticker not slug) ──
@@ -103,14 +103,14 @@ function cagrForTicker(ticker: string, livePrice: number): number | null {
     const metaModel = getMetaModel(ticker.toLowerCase())
     if (metaModel) {
       const m = { ...metaModel, currentPrice: livePrice }
-      return runMetaDCF(m, 'base', m.waccDefault, m.termGrowth, m.roicDefault).impliedCAGR
+      return runMetaDCF(m, 'base', m.waccDefault, m.exitPE, m.roicDefault).impliedCAGR
     }
 
     // ── Deere (ag-cycle + mix-shift) ──────────────────────────
     const deereModel = getDeereModel(ticker.toLowerCase())
     if (deereModel) {
       const m = { ...deereModel, currentPrice: livePrice }
-      return runDeereDCF(m, 'base', m.subPctDefault, m.waccDefault, m.termGrowth).impliedCAGR
+      return runDeereDCF(m, 'base', m.subPctDefault, m.waccDefault, m.exitPE).impliedCAGR
     }
 
     // ── Lemonade (IFP/loss-ratio) ──────────────────────────────
@@ -138,27 +138,27 @@ function cagrForTicker(ticker: string, livePrice: number): number | null {
     const nikeModel = getNikeModel(ticker.toLowerCase())
     if (nikeModel) {
       const m = { ...nikeModel, currentPrice: livePrice }
-      return runNikeDCF(m, 'base', m.waccDefault, m.termGrowth).impliedCAGR
+      return runNikeDCF(m, 'base', m.waccDefault, m.exitPE).impliedCAGR
     }
 
     // ── TSM (standard engine, FCF-margin approach) ─────────────
     const tsmModel = getTsmModel(ticker.toLowerCase())
     if (tsmModel) {
       const m = { ...tsmModel, currentPrice: livePrice }
-      return runDCF(m, 'base', m.waccDefault, m.termGrowth).impliedCAGR
+      return runDCF(m, 'base', m.waccDefault, m.exitPE).impliedCAGR
     }
 
     // ── Celsius / standard earnings models (SAP, CMG, …) ──────
     const celsiusModel = getCelsiusModel(ticker.toLowerCase())
     if (celsiusModel) {
       const m = { ...celsiusModel, currentPrice: livePrice }
-      return runDCF(m, 'base', m.waccDefault, m.termGrowth).impliedCAGR
+      return runDCF(m, 'base', m.waccDefault, m.exitPE).impliedCAGR
     }
 
     const stdModel = getModel(ticker.toLowerCase())
     if (stdModel) {
       const m = { ...stdModel, currentPrice: livePrice }
-      return runDCF(m, 'base', m.waccDefault, m.termGrowth).impliedCAGR
+      return runDCF(m, 'base', m.waccDefault, m.exitPE).impliedCAGR
     }
 
     return null

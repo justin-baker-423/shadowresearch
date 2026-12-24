@@ -29,6 +29,7 @@
 //    DPS ............................... €13.00
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 export type LvmhScenario = "bear" | "base" | "bull"
 
 export interface LvmhScenarioAssumptions {
@@ -61,7 +62,7 @@ export interface LvmhModelConfig {
 
   // ── valuation ─────────────────────────────────────────────────
   taxRate:     number          // 0 — niMargin is already net (after-tax)
-  termGrowth:  number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   waccDefault: number
 
   scenarios: Record<LvmhScenario, LvmhScenarioAssumptions>
@@ -95,7 +96,7 @@ const LVMH_MODEL: LvmhModelConfig = {
   currentPrice: 118.54,        // LVMUY (USD) fallback — replaced at runtime
 
   taxRate:      0.00,          // niMargin is already after-tax net margin
-  termGrowth:   0.03,
+  exitPE:       STANDARD_EXIT_PE,
   waccDefault:  0.10,
 
   accentColor:  "#b8995a",     // LVMH champagne-gold

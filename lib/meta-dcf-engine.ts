@@ -18,11 +18,14 @@
 //  NOPAT = FoA Revenue × FoA Op Margin × (1 − tax)
 //  D&A = PP&E_begin × daRate + Capex_new × daRate × 0.5  (half-year)
 //
+//  Value: year-10 NOPAT × exit P/E + net cash (see exit-value.ts). The
+//  share schedule is bought back at the same P/E.
+//
 //  Reality Labs is excluded throughout.
 // ─────────────────────────────────────────────────────────────────
 
 import type { MetaModelConfig, Scenario } from "./meta-models"
-import { holderValue, fairValueBuybacks, type HolderValue } from "./buyback-value"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface MetaDCFRow {
   year:        number
@@ -35,7 +38,9 @@ export interface MetaDCFRow {
   netCapex:    number   // Capex − D&A ($B)
   fcf:         number   // FCF = NOPAT + D&A − Capex ($B) — can be negative
   fcfM:        number   // FCF / revenue
-  pvFcf:       number   // PV of FCF
+  buyback:     number   // $B, cost of the scheduled share reduction
+  netCash:     number   // year-end net cash ($B)
+  priceAtPE:   number   // year-end share price at the exit P/E
   shares:      number   // diluted shares after buybacks ($B)
   ppe:         number   // gross PP&E at end of period ($B)
   adTAM:       number   // total global ad market this year ($B)
@@ -44,23 +49,17 @@ export interface MetaDCFRow {
 
 export interface MetaDCFResult {
   rows:        MetaDCFRow[]
-  pvTv:        number
-  sumPvFcf:    number
-  ev:          number
-  equity:      number
-  perShare:    number
-  holder:      HolderValue   // how equity becomes value per share, after buybacks
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
   updown:      number   // % vs current price
-  tvWeight:    number   // pvTv / ev
-  gordon:      number   // terminal multiple
-  impliedCAGR: number   // 10-yr CAGR accreting fair value at WACC from current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function runMetaDCF(
   model:       MetaModelConfig,
   sc:          Scenario,
   wacc:        number,
-  termG:       number,
+  exitPE:      number,
   roic:        number,
   adMktGrowth?: number,   // optional — falls back to model.adMarketGrowth
 ): MetaDCFResult {
@@ -77,6 +76,15 @@ export function runMetaDCF(
 
   let ppe    = basePPE           // gross PP&E at 1-Jan-2026
   let shares = sharesOut
+  let cash   = netCash
+
+  // Retires the scheduled % of shares at the exit P/E; the rest of FCF stays in cash
+  const buyBack = (i: number, nopat: number, fcf: number) => {
+    const buyback = shares * buybackSchedule[i] * sharePrice(exitPE, nopat, cash, shares)
+    cash  += fcf - buyback
+    shares = shares * (1 - buybackSchedule[i])
+    return { buyback, shares, netCash: cash, priceAtPE: sharePrice(exitPE, nopat, cash, shares) }
+  }
   const rows: MetaDCFRow[] = []
 
   // ── Year 1 (FY2026): guidance anchor ─────────────────────────
@@ -89,7 +97,6 @@ export function runMetaDCF(
   const adTAM1  = adTam2025 * Math.pow(1 + adMarketGrowth, 1)  // 2026 TAM
 
   ppe    = ppe - da1 + capex1
-  shares = shares * (1 - buybackSchedule[0])
 
   let prevRev = rev1
 
@@ -104,8 +111,7 @@ export function runMetaDCF(
     netCapex:    netCap1,
     fcf:         fcf1,
     fcfM:        fcf1 / rev1,
-    pvFcf:       fcf1 / Math.pow(1 + wacc, 1),
-    shares,
+    ...buyBack(0, nopat1, fcf1),
     ppe,
     adTAM:       adTAM1,
     mktShare:    rev1 / adTAM1,
@@ -127,8 +133,6 @@ export function runMetaDCF(
     const netCapex = capex - da
 
     ppe    = prevPPE - da + capex
-    shares = shares * (1 - buybackSchedule[i])
-
     const nopat = rev * foaOpMargin[i] * (1 - taxRate)
     const fcf   = nopat + da - capex
 
@@ -146,8 +150,7 @@ export function runMetaDCF(
       netCapex,
       fcf,
       fcfM:    fcf / rev,
-      pvFcf:   fcf / Math.pow(1 + wacc, i + 1),
-      shares,
+      ...buyBack(i, nopat, fcf),
       ppe,
       adTAM,
       mktShare: rev / adTAM,
@@ -156,36 +159,25 @@ export function runMetaDCF(
     prevRev = rev
   }
 
-  // ── Terminal value (Gordon Growth) ───────────────────────────
-  const lastFCF  = rows[9].fcf
-  const gordon   = (1 + termG) / (wacc - termG)
-  const tv       = lastFCF * gordon
-  const pvTv     = tv / Math.pow(1 + wacc, 10)
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-  const ev       = sumPvFcf + pvTv
-  const equity   = ev + netCash
-  // The schedule sets share counts but no price, so buybacks are priced at fair value
-  const holder   = holderValue({
-    equity, wacc, endingShares: rows[9].shares,
-    buybacks: fairValueBuybacks(equity, wacc, sharesOut, rows.map(r => r.shares)),
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].nopat,
+    lastEarnings:  rows[9].nopat,
+    endingShares:  shares,
+    endingNetCash: cash,
   })
-  const perShare = holder.perShare
-
-  const fvYear10    = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = Math.pow(fvYear10 / currentPrice, 0.1) - 1
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare, holder,
-    updown:      (perShare / currentPrice - 1) * 100,
-    tvWeight:    pvTv / ev,
-    gordon,
-    impliedCAGR,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
 }
 
 // ─────────────────────────────────────────────────────────────────
 //  Sensitivity: Ad Market Growth (rows) × ROIC (columns)
-//  WACC and terminal growth held at slider values.
+//  WACC and exit P/E held at slider values.
 // ─────────────────────────────────────────────────────────────────
 export interface MetaSensResult {
   adMktGrowths: number[]   // row labels
@@ -196,13 +188,13 @@ export interface MetaSensResult {
 export function buildMetaSensitivity(
   model:  MetaModelConfig,
   sc:     Scenario,
-  termG:  number,
+  exitPE: number,
   wacc:   number,
 ): MetaSensResult {
   const adMktGrowths = [0.04, 0.05, 0.06, 0.07, 0.08, 0.09]
   const roics        = [0.12, 0.15, 0.20, 0.25, 0.28]
   const grid = adMktGrowths.map(g =>
-    roics.map(r => Math.round(runMetaDCF(model, sc, wacc, termG, r, g).perShare))
+    roics.map(r => Math.round(runMetaDCF(model, sc, wacc, exitPE, r, g).perShare))
   )
   return { adMktGrowths, roics, grid }
 }

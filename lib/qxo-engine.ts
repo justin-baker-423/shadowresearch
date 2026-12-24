@@ -20,10 +20,14 @@
 //    maRevPool(t+1)= maRevPool(t) × (1 + revGrowth) + maNewRev(t)
 //    UFCF(t)       = UFCF_preMa(t) − maSpend(t)   ← distributable FCF
 //
+//  Value: (year-10 NOPAT × exit P/E − net debt left) ÷ shares
+//  (exit-value.ts). UFCF pays down net debt, then builds cash.
+//
 //  When maRate = 0 the engine is identical to the original.
 // ─────────────────────────────────────────────────────────────────
 
 import type { QxoModelConfig, QxoScenario } from "./qxo-models"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface QxoRow {
   year:       number
@@ -40,27 +44,23 @@ export interface QxoRow {
   ufcfPreMa:  number   // $B — before M&A reinvestment spend
   maSpend:    number   // $B — reinvested in acquisitions
   ufcf:       number   // $B — distributable (after M&A spend)
-  pvFcf:      number   // $B
+  netCash:    number   // $B — year-end, negative = net debt
+  priceAtPE:   number   // year-end share price at the exit P/E
 }
 
 export interface QxoResult {
   rows:        QxoRow[]
-  pvTv:        number
-  sumPvFcf:    number
-  ev:          number
-  equity:      number   // EV − netDebt
-  perShare:    number   // equity / sharesOut (sharesOut in billions → $/share)
-  updown:      number   // % vs currentPrice
-  tvWeight:    number   // pvTv / ev
-  gordon:      number   // TV / UFCF₁₀ multiple
-  impliedCAGR: number   // 10-yr WACC-accreted CAGR: (perShare×(1+WACC)^10/currentPrice)^0.1 − 1
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
+  updown:      number   // % vs current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function runQxoDCF(
   model:     QxoModelConfig,
   sc:        QxoScenario,
   wacc:      number,
-  termG:     number,
+  exitPE:    number,
   sharesOut: number,   // billions — slider override
   maRate:    number = 0,  // fraction of pre-MA UFCF reinvested in acquisitions (0–1)
 ): QxoResult {
@@ -70,6 +70,7 @@ export function runQxoDCF(
   const finalMargin = startMargin + cfg.totalExpBps / 10000
 
   const rows: QxoRow[] = []
+  let netCash = -model.netDebt
 
   let prevOrganicRev = model.baseRevenue   // organic revenue base for growth calculation
   let prevTotalRev   = model.baseRevenue   // total revenue base for ΔWC calculation
@@ -100,9 +101,10 @@ export function runQxoDCF(
     const maSpend  = maRate > 0 ? Math.max(0, ufcfPreMa) * maRate : 0
     const maNewRev = maSpend > 0 ? maSpend / (maMultiple * ebitdaM) : 0
     const ufcf     = ufcfPreMa - maSpend
-    const pvFcf    = ufcf / Math.pow(1 + wacc, t)
+    netCash += ufcf
 
-    rows.push({ year: 2026 + t, organicRev, maRev, rev, ebitdaM, ebitda, da, ebit, nopat, capex, dwc, ufcfPreMa, maSpend, ufcf, pvFcf })
+    rows.push({ year: 2026 + t, organicRev, maRev, rev, ebitdaM, ebitda, da, ebit, nopat, capex, dwc, ufcfPreMa, maSpend, ufcf, netCash,
+      priceAtPE: sharePrice(exitPE, nopat, netCash, sharesOut) })
 
     // ── Advance state ──────────────────────────────────────────
     prevOrganicRev = organicRev
@@ -111,42 +113,18 @@ export function runQxoDCF(
     maRevPool = maRev * (1 + cfg.revGrowth) + maNewRev
   }
 
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-  // TV uses ufcfPreMa: in terminal year the assembled business's full earnings
-  // power is capitalized; ongoing M&A at termG is embedded in the perpetuity.
-  const tv       = rows[9].ufcfPreMa * (1 + termG) / (wacc - termG)
-  const pvTv     = tv / Math.pow(1 + wacc, 10)
-  const ev       = sumPvFcf + pvTv
-  const equity   = ev - model.netDebt
-  const perShare = equity / sharesOut
-
-  const fvYear10    = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = Math.pow(fvYear10 / model.currentPrice, 0.1) - 1
+  const exit = exitValue({
+    exitPE, wacc, currentPrice: model.currentPrice, sharesOut,
+    firstEarnings: rows[0].nopat,
+    lastEarnings:  rows[9].nopat,
+    endingShares:  sharesOut,
+    endingNetCash: netCash,
+  })
 
   return {
-    rows,
-    pvTv,
-    sumPvFcf,
-    ev,
-    equity,
-    perShare,
-    updown:   (perShare / model.currentPrice - 1) * 100,
-    tvWeight: pvTv / ev,
-    gordon:   tv / rows[9].ufcfPreMa,
-    impliedCAGR,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
-}
-
-export function buildQxoSensitivity(
-  model:     QxoModelConfig,
-  sc:        QxoScenario,
-  sharesOut: number,
-  maRate:    number = 0,
-): { waccs: number[]; tgrs: number[]; grid: number[][] } {
-  const waccs = [0.08, 0.09, 0.10, 0.11, 0.12]
-  const tgrs  = [0.020, 0.025, 0.030, 0.035, 0.040]
-  const grid  = tgrs.map(tg =>
-    waccs.map(w => runQxoDCF(model, sc, w, tg, sharesOut, maRate).perShare)
-  )
-  return { waccs, tgrs, grid }
 }

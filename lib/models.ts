@@ -5,6 +5,8 @@
 //  fill in your assumptions, and redeploy. No other files to touch.
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
+
 export type Scenario = "bear" | "base" | "bull"
 
 export interface ScenarioAssumptions {
@@ -33,10 +35,12 @@ export interface ModelConfig {
   // ── shared assumptions ────────────────────────────────────────
   taxRate:     number          // decimal
   sbcHaircut:  number          // pp deducted from non-IFRS to get owner earnings
-  buybackRate: number          // annual share count reduction, decimal (ignored when buybackPE is set)
-  buybackPE?:  number          // if set: 100% FCF used for buybacks at this P/E multiple
-                               // shares bought = FCF / (buybackPE × EPS) = shares / buybackPE per year
-  termGrowth:  number          // default terminal growth rate
+  buybackRate: number          // annual share count reduction, decimal (ignored when buybackAllFcf is set)
+  buybackAllFcf?: boolean      // 100% of FCF buys back stock at the exit P/E
+  dps0?:       number          // year-1 dividend per share, grows with EPS
+  growthCapex?: number         // capex above D&A as % of revenue, when earnings are not already after it
+  earningsAfterInterest?: boolean // earnings include interest, so today's net cash is not added again
+  exitPE:      number          // P/E in year 10; also prices the buybacks
   waccDefault: number          // default WACC
 
   // ── scenario definitions ──────────────────────────────────────
@@ -74,8 +78,8 @@ export const MODELS: ModelConfig[] = [
     taxRate:      0.25,
     sbcHaircut:   0.00,     // FCF margins sourced directly; no separate SBC adj.
     buybackRate:  0.00,
-    buybackPE:    25,       // 100% FCF used for buybacks at 25× owner earnings/share
-    termGrowth:   0.025,
+    buybackAllFcf: true,    // 100% of FCF buys back stock at the exit P/E
+    exitPE:       STANDARD_EXIT_PE,
     waccDefault:  0.10,
 
     accentColor:  "#d2601a",  // Chipotle burnt-orange
@@ -116,7 +120,7 @@ export const MODELS: ModelConfig[] = [
     taxRate:      0.28,
     sbcHaircut:   0.03,
     buybackRate:  0.015,
-    termGrowth:   0.035,
+    exitPE:       STANDARD_EXIT_PE,
     waccDefault:  0.10,
 
     accentColor:  "#4f8ef7",
@@ -159,7 +163,7 @@ export const MODELS: ModelConfig[] = [
   //   taxRate:      0.18,
   //   sbcHaircut:   0.025,
   //   buybackRate:  0.01,
-  //   termGrowth:   0.04,
+  //   exitPE:       STANDARD_EXIT_PE,
   //   waccDefault:  0.09,
   //
   //   accentColor:  "#00a4ef",

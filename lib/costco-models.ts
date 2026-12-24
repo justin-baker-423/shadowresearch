@@ -50,6 +50,7 @@
 //  annual payout instead.
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 export type CostcoScenario = "bear" | "base" | "bull"
 
 export interface CostcoScenarioAssumptions {
@@ -83,7 +84,7 @@ export interface CostcoModelConfig {
 
   // ── valuation ─────────────────────────────────────────────────
   taxRate:     number    // normalized effective tax rate
-  termGrowth:  number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   waccDefault: number
   currentPrice: number   // $ fallback — replaced by live quote at runtime
 
@@ -112,7 +113,7 @@ const COSTCO_MODEL: CostcoModelConfig = {
   nwcTailwindRate: 0.05,    // rounded, conservative vs. FY2025A actual ~8.6%
 
   taxRate:      0.25,
-  termGrowth:   0.03,
+  exitPE:       STANDARD_EXIT_PE,
   waccDefault:  0.09,
   currentPrice: 972.35,
 

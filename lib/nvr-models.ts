@@ -1,12 +1,12 @@
 // ─────────────────────────────────────────────────────────────────
-//  nvr-models.ts  —  Gross-margin-driven DCF for NVR, Inc. (NVR).
+//  nvr-models.ts  —  Gross-margin-driven model for NVR, Inc. (NVR).
 //
 //  The brief:
-//    • Revenue and SG&A both grow 4%/yr for 10 years, 3% terminal
+//    • Revenue and SG&A both grow 4%/yr for 10 years
 //    • 20% homebuilding gross margin — a mid-cycle number, on the view
 //      that the 22–26% margins of 2021–24 were boom over-earning
-//    • 100% of free cash flow repurchases stock at 15× the model
-//      year's EPS
+//    • 100% of free cash flow repurchases stock at the exit P/E
+//      (15×, cyclical), which also prices the shares in year 10
 //
 //  Revenue and SG&A growing together holds the SG&A ratio flat, so
 //  gross margin drives nearly everything. All three scenarios share the
@@ -39,6 +39,7 @@
 //  sheet instead, so counting its income as well would double-count.
 // ─────────────────────────────────────────────────────────────────
 
+import { CYCLICAL_EXIT_PE } from "./exit-value"
 export type NvrScenario = "bear" | "base" | "bull"
 
 export interface NvrModelConfig {
@@ -65,11 +66,9 @@ export interface NvrModelConfig {
   revGrowth:     number   // revenue, SG&A and mortgage income all grow at this rate
   taxRate:       number
   fcfConversion: number   // FCF / net income, after stock comp and growth reinvestment
-  buybackPE:     number   // repurchase price = buybackPE × model-year EPS
-  exitPE:        number   // year-10 multiple, exit-multiple cross-check only
 
   // ── valuation ─────────────────────────────────────────────────
-  termGrowth:   number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   waccDefault:  number
   currentPrice: number    // fallback, replaced by live quote at runtime
 
@@ -84,7 +83,7 @@ const NVR_MODEL: NvrModelConfig = {
   exchange:    "NYSE",
   name:        "NVR, Inc.",
   sector:      "Homebuilding",
-  description: "Gross-margin-driven DCF · 20% mid-cycle gross margin · revenue and SG&A both +4%/yr · 100% of FCF into buybacks at 15× earnings",
+  description: "Gross-margin-driven · 20% mid-cycle gross margin · revenue and SG&A both +4%/yr · 100% of FCF into buybacks · 15× exit P/E",
   lastUpdated: "December 2026",
 
   baseLabel:    "TTM Sep 30, 2026",
@@ -100,10 +99,8 @@ const NVR_MODEL: NvrModelConfig = {
   revGrowth:     0.04,
   taxRate:       0.24,
   fcfConversion: 0.88,
-  buybackPE:     15,
-  exitPE:        15,
 
-  termGrowth:   0.03,
+  exitPE:       CYCLICAL_EXIT_PE,
   waccDefault:  0.09,
   currentPrice: 4828.59,   // Dec 23, 2026 close
 

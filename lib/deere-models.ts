@@ -8,6 +8,7 @@
 //  rate; interest expense scales with FS revenue.
 // ─────────────────────────────────────────────────────────────────
 
+import { CYCLICAL_EXIT_PE } from "./exit-value"
 import type { Scenario } from "./models"
 export type { Scenario }
 
@@ -66,7 +67,7 @@ export interface DeereModelConfig {
   subPctDefault:  number  // default Year 10 subscription % slider value
 
   // ── valuation defaults ────────────────────────────────────────
-  termGrowth:     number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   waccDefault:    number
 
   scenarios: Record<Scenario, DeereScenarioAssumptions>
@@ -129,7 +130,7 @@ export const DEERE_MODELS: DeereModelConfig[] = [
     divPerShare:   6.48,
     subPctDefault: 0.14,   // 14% — base case Year 10 subscription % (matches Excel 2034E)
 
-    termGrowth:  0.030,
+    exitPE:       CYCLICAL_EXIT_PE,
     waccDefault: 0.090,
 
     accentColor: "#367C2B",  // John Deere green

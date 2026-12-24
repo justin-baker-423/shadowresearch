@@ -1,7 +1,8 @@
 "use client"
 import { useState, useMemo } from "react"
 import type { NetflixModelConfig, Scenario } from "@/lib/netflix-models"
-import { runNetflixDCF, buildNetflixSensitivity } from "@/lib/netflix-engine"
+import { runNetflixDCF } from "@/lib/netflix-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<Scenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -24,11 +25,10 @@ export default function NetflixModelShell({
 }) {
   const [sc,    setSc]    = useState<Scenario>("base")
   const [wacc,  setWacc]  = useState(model.waccDefault)
-  const [termG, setTermG] = useState(model.termGrowth)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [tab,   setTab]   = useState<"model" | "content" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runNetflixDCF(model, sc, wacc, termG), [model, sc, wacc, termG])
-  const SENS = useMemo(() => buildNetflixSensitivity(model, sc),     [model, sc])
+  const M    = useMemo(() => runNetflixDCF(model, sc, wacc, exitPE), [model, sc, wacc, exitPE])
 
   const scColors = SC_COLORS[sc]
   const accent   = model.accentColor ?? "var(--accent)"
@@ -59,14 +59,6 @@ export default function NetflixModelShell({
     return `+${fPct(a.nonContentCOGSGrowth ?? 0)}`
   }
 
-  function sensColor(val: number) {
-    const ratio = val / model.currentPrice
-    if (ratio >= 1.3) return "sens-cell-green"
-    if (ratio >= 1.0) return "sens-cell-accent"
-    if (ratio >= 0.7) return "sens-cell-amber"
-    return "sens-cell-red"
-  }
-
   const kpis = [
     {
       label: "Intrinsic Value / Share",
@@ -92,18 +84,7 @@ export default function NetflixModelShell({
       sub:   `+${f1(ebitExp * 100)} pts vs ${fPct(model.baseEbitMargin)} FY${model.baseYear}A`,
       color: scColors.color,
     },
-    {
-      label: "Enterprise Value",
-      value: fB(M.ev),
-      sub:   `PV FCFs ${fB(M.sumPvFcf)} · PV TV ${fB(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   "Terminal value weight",
-      color: "var(--amber)",
-    },
+    ...exitKpis(M.exit, M.rows[9].year),
     {
       label: "2035E Revenue",
       value: fB(finalRow.rev),
@@ -113,7 +94,7 @@ export default function NetflixModelShell({
     {
       label: "2035E Shares",
       value: f1(finalRow.shares) + "B",
-      sub:   `−${f1((1 - finalRow.shares / model.sharesOut) * 100)}% via buybacks · ${model.buybackPE}× EPS`,
+      sub:   `−${f1((1 - finalRow.shares / model.sharesOut) * 100)}% via buybacks · ${exitPE}× EPS`,
       color: "var(--purple)",
     },
   ]
@@ -141,7 +122,7 @@ export default function NetflixModelShell({
         </div>
         <div className="model-subline">
           Content-amortization engine · FY2026 spend ${model.content2026Spend}B (guidance) → amort = spend ÷ {f2(model.contentSpendRatio)} · cash spend {spendDriver(sc)} ·
-          non-content COGS {nccDriver(sc)} · opex flat at {fPct(model.marketingPct + model.techDevPct + model.gaPct)} of revenue · {model.cashMonthsTarget}-mo revenue cash floor, excess → buybacks @ {model.buybackPE}× EPS · WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+          non-content COGS {nccDriver(sc)} · opex flat at {fPct(model.marketingPct + model.techDevPct + model.gaPct)} of revenue · {model.cashMonthsTarget}-mo revenue cash floor, excess → buybacks at {exitPE}× EPS · WACC {fPct(wacc)} · Exit P/E {exitPE}×
         </div>
       </div>
 
@@ -170,17 +151,7 @@ export default function NetflixModelShell({
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={2} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>2%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         <div className="control-group">
           <div className="section-label">View</div>
@@ -259,7 +230,7 @@ export default function NetflixModelShell({
                 <div style={{ fontSize: 18, fontWeight: 700, color: "var(--purple)" }}>
                   {fB(cumBuyback)}
                 </div>
-                <div className="kpi-sub">2026–2035 · at {model.buybackPE}× EPS</div>
+                <div className="kpi-sub">2026–2035 · at {exitPE}× EPS</div>
               </div>
               <div>
                 <div className="kpi-label">Shares retired</div>
@@ -296,7 +267,7 @@ export default function NetflixModelShell({
                   <th>Buyback</th>
                   <th>Cash EOY</th>
                   <th>Shares</th>
-                  <th>PV of FCF</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -313,52 +284,16 @@ export default function NetflixModelShell({
                     <td style={{ color: "var(--purple)" }}>{fB(r.buyback)}</td>
                     <td style={{ color: "var(--text-2)" }} title={`2-mo revenue floor = ${fB(r.cashTarget)}`}>{fB(r.cashEnd)}</td>
                     <td style={{ color: "var(--text-2)" }}>{f2(r.shares)}B</td>
-                    <td style={{ color: "var(--accent)" }}>{fB(r.pvFcf)}</td>
+                    <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={11} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={11} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>
-                    Enterprise Value
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {([
-              ["Enterprise Value",                       fB(M.ev),                                          "var(--text-1)"],
-              [`(−) Net debt (FY${model.baseYear}A)`,    `$${f1(model.netCash)}B`,                          "var(--red)"   ],
-              ["Equity Value",                           fB(M.equity),                                      "var(--accent)"],
-              ["(−) PV of cash spent on buybacks",       fB(M.holder.pvBuybacks),                           "var(--red)"   ],
-              ["Equity left for remaining holders",      fB(M.holder.holderEquity),                         "var(--accent)"],
-              ["÷ Shares left after buybacks, 2035E",    f2(finalRow.shares) + "B",                         "var(--text-2)"],
-              ["Intrinsic Value / Share",                fShare(M.perShare),                                scColors.color ],
-              ["Current price reference",                `$${model.currentPrice}`,                          "var(--text-3)"],
-              ["Implied upside / (downside)",            `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,      upCol          ],
-              ["10-yr implied CAGR",                     `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol],
-              ["Cumulative shares retired",              `−${f1((1 - finalRow.shares / model.sharesOut) * 100)}%`, "var(--purple)"],
-            ] as [string, string, string][]).map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10 }}>
-              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company.
-            </div>
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note="Earnings are after interest, so debt is not subtracted again. Cash above the floor buys back stock at the exit P/E, and you are paid through a bigger slice of the company." />
         </div>
       )}
 
@@ -479,65 +414,15 @@ export default function NetflixModelShell({
       {/* ── SENSITIVITY TAB ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / Share ($) — {sc.charAt(0).toUpperCase() + sc.slice(1)} Case
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = Terminal growth · Columns = WACC · Highlighted = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{ color: Math.abs(tg - termG) < 0.001 ? scColors.color : "var(--text-2)", fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400 }}>
-                      {fPct(tg)}
-                    </td>
-                    {SENS.waccs.map((w, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(tg - termG) < 0.001 && Math.abs(w - wacc) < 0.001
-                      return (
-                        <td key={w} className={`${sensColor(val)} ${sel ? "sens-cell-selected" : ""}`} style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
-                          ${val}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc}
+            run={(s, pe) => runNetflixDCF(model, s, wacc, pe).exit} />
 
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal Growth
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as Scenario[]).map(s => {
-              const m2 = runNetflixDCF(model, s, model.waccDefault, model.termGrowth)
+              const m2 = runNetflixDCF(model, s, model.waccDefault, model.exitPE)
               const mt = SC_COLORS[s]
               return (
                 <div key={s} className="sc-card" style={{ background: mt.dim + "88", border: `1px solid ${mt.color}44` }}>
@@ -550,7 +435,7 @@ export default function NetflixModelShell({
                   <div className="sc-card-stat">2035E Gross M: {fPct(m2.rows[9].grossMargin)}</div>
                   <div className="sc-card-stat">2035E Op M: {fPct(m2.rows[9].ebitMargin)}</div>
                   <div className="sc-card-stat">2035E FCF: {fB(m2.rows[9].fcf)}</div>
-                  <div className="sc-card-stat">EV: {fB(m2.ev)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                 </div>
               )
             })}
@@ -610,7 +495,7 @@ export default function NetflixModelShell({
                 ["SBC",                 "treated as cash cost (inside EBIT, not added back)"],
                 ["Cash floor",          `hold ${model.cashMonthsTarget} months of revenue (rev ÷ ${12 / model.cashMonthsTarget}) as cash on hand`],
                 ["Opening cash",        `$${model.cashBase}B (FY${model.baseYear}A cash & equivalents)`],
-                ["Buybacks",            `all cash above the floor → repurchases at ${model.buybackPE}× current-year EPS`],
+                ["Buybacks",            `all cash above the floor → repurchases at the exit P/E × current-year EPS`],
                 ["Cash build",          "levered FCF = UFCF − after-tax net interest"],
                 ["Net interest",        `$${model.netInterestBase}B (bridges EBIT→net income & UFCF→levered FCF)`],
               ],
@@ -620,9 +505,8 @@ export default function NetflixModelShell({
               color: "var(--text-1)",
               rows: [
                 ["Default WACC",           fPct(model.waccDefault)],
-                ["Default terminal growth", fPct(model.termGrowth)],
-                ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
-                ["Net debt (FY2025A)",     `$${Math.abs(model.netCash)}B — subtracted from EV`],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
+                ["Net debt (FY2025A)",     `$${Math.abs(model.netCash)}B — not subtracted, because net income is already after interest`],
                 ["Shares outstanding",     `${model.sharesOut}B diluted (post 10-for-1 split)`],
                 ["WBD acquisition",        "excluded — standalone Netflix"],
                 ["Current price reference", `$${model.currentPrice}/share`],
@@ -646,7 +530,7 @@ export default function NetflixModelShell({
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · All figures in USD ·
         Content-Amortization Engine · FY2026 spend ${model.content2026Spend}B → amort ÷ {f2(model.contentSpendRatio)} · FCF = NOPAT + D&amp;A − (content spend − amort) − capex ·
-        accelerated cohort curve calibrated to the FY2025 10-K · {model.cashMonthsTarget}-mo revenue cash floor, excess → buybacks @ {model.buybackPE}× EPS ·
+        accelerated cohort curve calibrated to the FY2025 10-K · {model.cashMonthsTarget}-mo revenue cash floor, excess → buybacks at {exitPE}× EPS ·
         WBD acquisition excluded · Updated {model.lastUpdated}
       </div>
     </div>

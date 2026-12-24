@@ -1,7 +1,8 @@
 "use client"
 import { useState, useMemo } from "react"
 import type { LvmhModelConfig, LvmhScenario } from "@/lib/lvmh-models"
-import { runLvmhDCF, buildLvmhSensitivity } from "@/lib/lvmh-engine"
+import { runLvmhDCF } from "@/lib/lvmh-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<LvmhScenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -19,11 +20,10 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
 }) {
   const [sc,    setSc]    = useState<LvmhScenario>("base")
   const [wacc,  setWacc]  = useState(model.waccDefault)
-  const [termG, setTermG] = useState(model.termGrowth)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [tab,   setTab]   = useState<"model" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runLvmhDCF(model, sc, wacc, termG, fx), [model, sc, wacc, termG, fx])
-  const SENS = useMemo(() => buildLvmhSensitivity(model, sc, fx),     [model, sc, fx])
+  const M    = useMemo(() => runLvmhDCF(model, sc, wacc, exitPE, fx), [model, sc, wacc, exitPE, fx])
 
   const scColors = SC_COLORS[sc]
   const accent   = model.accentColor ?? "var(--accent)"
@@ -42,29 +42,18 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
       sub:   `from $${model.currentPrice} today`,
       color: upCol,
     },
+    ...exitKpis(M.exit, M.rows[9].year),
     {
-      label: "Earnings DCF Value",
-      value: fEur(M.earningsValue),
-      sub:   `PV earnings ${fEur(M.sumPvEarn)} · PV TV ${fEur(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "Intrinsic Equity Value",
-      value: fEur(M.equity),
-      sub:   `€${Math.round(M.perOrdinaryEur)}/ordinary share`,
-      color: scColors.color,
+      label: "ADR Dividend Yield",
+      value: fPct(M.rows[0].dpsAdr / model.currentPrice),
+      sub:   `${fPrice(M.rows[0].dpsAdr)} ${M.rows[0].year}E · already in the CAGR`,
+      color: "var(--purple)",
     },
     {
       label: `${model.baseYear + 10}E Revenue`,
       value: fEur(M.rows[9].rev),
       sub:   `${f1(M.rows[9].rev / model.baseRevenue)}× ${model.baseYear} base`,
       color: "var(--text-1)",
-    },
-    {
-      label: "ADR Dividend Yield",
-      value: fPct(M.divYieldAdr),
-      sub:   `€${f1(model.dps)}/share × FX ÷ ${model.adrPerShare}`,
-      color: "var(--purple)",
     },
   ]
 
@@ -76,7 +65,7 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
           <div className="model-ticker-badge" style={{ background: accent === "var(--accent)" ? "#1457c8" : accent }}>
             {model.ticker}
           </div>
-          <div className="model-header-label">{model.name} · {model.exchange} · Earnings DCF (ADR)</div>
+          <div className="model-header-label">{model.name} · {model.exchange} · Exit P/E Model (ADR)</div>
         </div>
         <div className="model-subline">
           Base year FY{model.baseYear}A · Revenue {fEur(model.baseRevenue)} · Net income {fEur(model.baseEarnings)} ·{" "}
@@ -89,9 +78,9 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
           )}
         </div>
         <div className="model-subline">
-          ADR bridge: IV per ordinary share (€) × EUR/USD {fx.toFixed(4)} ÷ {model.adrPerShare} ADRs/share ·{" "}
+          ADR bridge: € per ordinary share × EUR/USD {fx.toFixed(4)} ÷ {model.adrPerShare} ADRs/share ·{" "}
           Earnings = revenue × net margin (accretive price → net margin expands {fPct(M.rows[0].niM)}→{fPct(M.rows[9].niM)}) ·{" "}
-          WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+          WACC {fPct(wacc)} · Exit P/E {exitPE}×
         </div>
       </div>
 
@@ -120,17 +109,7 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 160, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 160 }}>
-            <span>1.5%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         <div className="control-group">
           <div className="section-label">View</div>
@@ -166,7 +145,7 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
                   <th>Rev Δ</th>
                   <th>Net Margin</th>
                   <th>Net Income</th>
-                  <th>PV of Earnings</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -182,47 +161,17 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
                       <td style={{ color: "var(--text-2)" }}>{fPct(r.revGrowth)}</td>
                       <td style={{ color: scColors.color }}>{fPct(r.niM)}</td>
                       <td>{fEur(r.earnings)}</td>
-                      <td style={{ color: "var(--accent)" }}>{fEur(r.pvEarn)}</td>
+                      <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={5} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fEur(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={5} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Earnings DCF Value (PV earnings + PV TV)</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fEur(M.earningsValue)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">Value Bridge → Per-ADR (USD)</div>
-            {[
-              ["Earnings DCF value (€)",              fEur(M.earningsValue),                       "var(--text-1)"],
-              [`(+) Net cash / (debt) (FY${model.baseYear}A)`, `€${f1(M.netCash)}B`,               M.netCash >= 0 ? "var(--green)" : "var(--red)"],
-              ["(=) Intrinsic equity value (€)",      fEur(M.equity),                              "var(--accent)"],
-              [`÷ Ordinary shares (${f1(model.sharesOut * 1000)}M)`, `€${Math.round(M.perOrdinaryEur)}`, "var(--text-2)"],
-              ["IV per ordinary share (€)",           `€${Math.round(M.perOrdinaryEur)}`,          "var(--text-1)"],
-              [`× EUR/USD ${fx.toFixed(4)} ÷ ${model.adrPerShare} ADRs`, fUsd2(M.perShare),         scColors.color ],
-              ["Intrinsic Value / ADR (LVMUY)",       fUsd2(M.perShare),                           scColors.color ],
-              ["Current ADR price",                   `$${model.currentPrice}`,                    "var(--text-3)"],
-              ["Implied upside / (downside)",         `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`, upCol        ],
-              ["10-yr implied CAGR",                  `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol ],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color} unit="ADR"
+            note="Dividends grow with earnings. Earnings not paid out stay in cash and are added in year 10." />
 
           {/* legend */}
           <div className="phase-legend">
@@ -232,7 +181,7 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              {model.baseYear + 6}–{model.baseYear + 10}: Phase 2 (terminal approach)
+              {model.baseYear + 6}–{model.baseYear + 10}: Phase 2
             </div>
             <span style={{ fontSize: 11, color: scColors.color }}>★ = mid-period milestone year</span>
           </div>
@@ -242,69 +191,16 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
       {/* ── SENSITIVITY TAB ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / ADR ($) — {sc.charAt(0).toUpperCase() + sc.slice(1)} Case
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = terminal growth · Columns = WACC · Highlighted = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{ color: Math.abs(tg - termG) < 0.001 ? scColors.color : "var(--text-2)", fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400 }}>
-                      {fPct(tg)}
-                    </td>
-                    {SENS.waccs.map((w, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(tg - termG) < 0.001
-                      const ratio = val / model.currentPrice
-                      const cls = ratio >= 1.3 ? "sens-cell-green" : ratio >= 1.0 ? "sens-cell-accent" : ratio >= 0.7 ? "sens-cell-amber" : "sens-cell-red"
-                      return (
-                        <td key={w} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
-                          ${val}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc}
+            run={(s, pe) => runLvmhDCF(model, s, wacc, pe, fx).exit} />
 
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as LvmhScenario[]).map(s => {
-              const m2 = runLvmhDCF(model, s, model.waccDefault, model.termGrowth, fx)
+              const m2 = runLvmhDCF(model, s, model.waccDefault, model.exitPE, fx)
               const mt = SC_COLORS[s]
               return (
                 <div key={s} className="sc-card" style={{ background: mt.dim + "88", border: `1px solid ${mt.color}44` }}>
@@ -315,7 +211,7 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
                   </div>
                   <div className="sc-card-stat">2035E Rev: {fEur(m2.rows[9].rev)}</div>
                   <div className="sc-card-stat">2035E Net Margin: {fPct(m2.rows[9].niM)}</div>
-                  <div className="sc-card-stat">Equity IV: {fEur(m2.equity)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                 </div>
               )
             })}
@@ -345,7 +241,7 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
               rows: [
                 ["ADR", `${model.ticker} · 1 ADR = 1/${model.adrPerShare} ordinary MC.PA share`],
                 ["EUR/USD", fx.toFixed(4) + " (live)"],
-                ["Bridge", `IV/ordinary (€) × ${fx.toFixed(4)} ÷ ${model.adrPerShare} = IV/ADR ($)`],
+                ["Bridge", `€/ordinary × ${fx.toFixed(4)} ÷ ${model.adrPerShare} = $/ADR`],
                 ["Ordinary shares", f1(model.sharesOut * 1000) + "M"],
                 ["Trailing DPS", `€${f1(model.dps)}/ordinary → $${(model.dps * fx / model.adrPerShare).toFixed(2)}/ADR`],
               ],
@@ -355,9 +251,8 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
               color: "var(--amber)",
               rows: [
                 ["Default WACC", fPct(model.waccDefault)],
-                ["Default terminal growth", fPct(model.termGrowth)],
-                ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
-                ["Net cash / (debt)", fEur(model.netCash)],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
+                ["Net cash / (debt)", `${fEur(model.netCash)} — not subtracted, because net income is already after interest`],
                 ["Current ADR price", `$${model.currentPrice}`],
                 ["Model last updated", model.lastUpdated],
               ],
@@ -378,7 +273,7 @@ export default function LvmhModelShell({ model, priceSource, fx }: {
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · Earnings in EUR, value per ADR in USD ·
-        IV/ADR = (earnings DCF + net cash) ÷ ordinary shares × EUR/USD ÷ {model.adrPerShare} ·
+        Value/ADR = dividends + year-10 earnings × exit P/E + retained cash, discounted at WACC ·
         Updated {model.lastUpdated}
       </div>
     </div>

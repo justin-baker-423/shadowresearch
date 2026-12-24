@@ -16,12 +16,12 @@
 //  Net buybacks (net of SBC dilution):
 //    BuybackCapacity = FCF − SBC   [SBC add-back in FCF ≠ cash retained]
 //    SharesRetiredNet = BuybackCapacity / buybackPrice
-//    Value per share  = (Equity − PV of FCF spent) / ending shares
+//    Value per share  = year-10 net income × exit P/E ÷ ending shares, discounted
 //
-//  SOTP valuations:
-//    Scores standalone EV   = Σ PV(ScoresOpIncome × (1−tax)) + PV(TV)
-//    Software standalone EV = Σ PV(SoftwareOpIncome × (1−tax)) + PV(TV)
-//    Corporate items        = Total Integrated EV − Scores EV − Software EV
+//  Segment values in year 10:
+//    Scores    = ScoresOpIncome × (1−tax) × exit P/E
+//    Software  = SoftwareOpIncome × (1−tax) × exit P/E
+//    Corporate = −(G&A + interest) × (1−tax) × exit P/E
 //
 //  Calibration (Year 0 → ~$889M ≈ $900M):
 //    Scores:   ($1.08B − $0.10B) × 0.77 = $754M post-tax
@@ -31,6 +31,7 @@
 //    Total: $754 + $162 − $198 + $171 = $889M ✓
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 export type FicoScenario = "bear" | "base" | "bull"
 
 export interface FicoScenarioConfig {
@@ -74,7 +75,7 @@ export interface FicoModelConfig {
   taxRate:           number   // 23% effective
 
   waccDefault:  number
-  termGrowth:   number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   accentColor:  string
 
   scenarios: {
@@ -118,7 +119,7 @@ const FICO_MODEL: FicoModelConfig = {
   taxRate:          0.23,
 
   waccDefault:  0.10,
-  termGrowth:   0.03,
+  exitPE:       STANDARD_EXIT_PE,
   accentColor:  "#0052cc",  // FICO blue
 
   scenarios: {

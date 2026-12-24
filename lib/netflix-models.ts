@@ -33,11 +33,12 @@
 //  acquisition is EXCLUDED — this is standalone Netflix.
 //
 //  Capital allocation: Netflix holds ~2 months of revenue as cash; all
-//  cash generated above that floor sweeps into share repurchases at 25×
-//  EPS. The model tracks the cash balance year-by-year (built by levered
+//  cash generated above that floor sweeps into share repurchases at the
+//  exit P/E. The model tracks the cash balance year-by-year (built by levered
 //  FCF) to size each year's buyback.
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 import type { Scenario } from "./models"
 export type { Scenario }
 
@@ -76,16 +77,15 @@ export interface NetflixModelConfig {
 
   // ── DCF assumptions ───────────────────────────────────────────
   taxRate:      number   // effective tax rate (decimal)
-  termGrowth:   number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   waccDefault:  number
 
   // ── Capital allocation — cash-floor buybacks ─────────────────
   // Netflix holds ~2 months of revenue as cash; ALL cash above that
-  // floor sweeps into repurchases at buybackPE × that year's EPS.
+  // floor sweeps into repurchases at the exit P/E × that year's EPS.
   // Cash builds by levered FCF (UFCF − after-tax net interest).
   cashBase:         number  // FY2025A cash & equivalents ($B) — opening balance
   cashMonthsTarget: number  // months of revenue held as cash on hand
-  buybackPE:        number  // P/E multiple paid on repurchases
   netInterestBase:  number  // FY2025 net interest expense ($B); bridges EBIT→net income & UFCF→levered FCF
 
   // ── Content amortization (spend-anchored) inputs (FY2025A) ───
@@ -140,12 +140,11 @@ export const NETFLIX_MODELS: NetflixModelConfig[] = [
     netCash:      -5.46,   // net debt $5.46B (gross debt $14.5B − cash $9.034B)
 
     taxRate:     0.137,    // FY2025 effective (1.74 / 12.72)
-    termGrowth:  0.03,
+    exitPE:       STANDARD_EXIT_PE,
     waccDefault: 0.10,
 
     cashBase:         9.034,  // FY2025A cash & equivalents ($9,033,681K per 10-K)
     cashMonthsTarget: 2,      // hold 2 months of revenue; sweep the rest to buybacks
-    buybackPE:        25,     // repurchase at ~25× current-year EPS
     netInterestBase:  0.60,   // FY2025 net interest ($0.78B exp − $0.17B inc)
 
     contentAssetBase:   32.778,   // total content assets, net at 1-Jan-2026 ($B)

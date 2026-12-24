@@ -2,6 +2,7 @@
 import { useState, useMemo } from "react"
 import type { MetaModelConfig, Scenario } from "@/lib/meta-models"
 import { runMetaDCF, buildMetaSensitivity } from "@/lib/meta-dcf-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<Scenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -24,18 +25,18 @@ export default function MetaModelShell({
 }) {
   const [sc,          setSc]          = useState<Scenario>("base")
   const [wacc,        setWacc]        = useState(model.waccDefault)
-  const [termG,       setTermG]       = useState(model.termGrowth)
+  const [exitPE,       setExitPE]       = useState(model.exitPE)
   const [roic,        setRoic]        = useState(model.roicDefault)
   const [adMktGrowth, setAdMktGrowth] = useState(model.adMarketGrowthDefault)
   const [tab,         setTab]         = useState<"model" | "sensitivity" | "assumptions">("model")
 
   const M    = useMemo(
-    () => runMetaDCF(model, sc, wacc, termG, roic, adMktGrowth),
-    [model, sc, wacc, termG, roic, adMktGrowth],
+    () => runMetaDCF(model, sc, wacc, exitPE, roic, adMktGrowth),
+    [model, sc, wacc, exitPE, roic, adMktGrowth],
   )
   const SENS = useMemo(
-    () => buildMetaSensitivity(model, sc, termG, wacc),
-    [model, sc, termG, wacc],
+    () => buildMetaSensitivity(model, sc, exitPE, wacc),
+    [model, sc, exitPE, wacc],
   )
 
   const scColors = SC_COLORS[sc]
@@ -66,18 +67,7 @@ export default function MetaModelShell({
       sub:   `from $${model.currentPrice} today`,
       color: upCol,
     },
-    {
-      label: "Enterprise Value",
-      value: fB(M.ev),
-      sub:   `PV FCFs ${fB(M.sumPvFcf)} · PV TV ${fB(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   "Terminal value weight",
-      color: "var(--amber)",
-    },
+    ...exitKpis(M.exit, M.rows[9].year),
     {
       label: "2035E FoA Revenue",
       value: fB(finalRow.rev),
@@ -135,7 +125,7 @@ export default function MetaModelShell({
         </div>
         <div className="model-subline">
           Three-driver revenue model · {fPct(adMktGrowth)} market floor + AI shareGain + ROIC × Net Capex(t−2) ·
-          Capex lag 2 yrs · WACC {fPct(wacc)} · Terminal g {fPct(termG)} · ROIC {fPct(roic)}
+          Capex lag 2 yrs · WACC {fPct(wacc)} · Exit P/E {exitPE}× · ROIC {fPct(roic)}
         </div>
       </div>
 
@@ -196,18 +186,7 @@ export default function MetaModelShell({
           </div>
         </div>
 
-        {/* terminal growth */}
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={2} max={5.5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>2%</span><span>5.5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         {/* tabs */}
         <div className="control-group">
@@ -256,7 +235,7 @@ export default function MetaModelShell({
                   <th>D&amp;A</th>
                   <th>Capex</th>
                   <th>FCF</th>
-                  <th>PV of FCF</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -297,56 +276,19 @@ export default function MetaModelShell({
                       <td style={{ color: fcfNeg ? "var(--red)" : "var(--text-1)", fontWeight: fcfNeg ? 600 : 400 }}>
                         {fcfNeg ? `(${fB(Math.abs(r.fcf))})` : fB(r.fcf)}
                       </td>
-                      <td style={{ color: fcfNeg ? "var(--red-dim)" : "var(--accent)" }}>
-                        {fcfNeg ? `(${fB(Math.abs(r.pvFcf))})` : fB(r.pvFcf)}
+                      <td style={{ color: "var(--accent)" }}>
+                        {fPrice(r.priceAtPE)}
                       </td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={9} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={9} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>
-                    Enterprise Value
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {[
-              ["Enterprise Value",                      fB(M.ev),                                          "var(--text-1)"],
-              [`(+) Net cash (FY${model.baseYear}A)`,   `$${f1(model.netCash)}B`,                          "var(--green)" ],
-              ["Equity Value",                          fB(M.equity),                                      "var(--accent)"],
-              ["(−) PV of cash spent on buybacks",      fB(M.holder.pvBuybacks),                           "var(--red)"   ],
-              ["Equity left for remaining holders",     fB(M.holder.holderEquity),                         "var(--accent)"],
-              ["÷ Shares left after buybacks",          Math.round(finalRow.shares * 1000) + "M",          "var(--text-2)"],
-              ["Intrinsic Value / Share",               fShare(M.perShare),                                scColors.color ],
-              ["Current price reference",               `$${model.currentPrice}`,                          "var(--text-3)"],
-              ["Implied upside / (downside)",           `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,     upCol          ],
-              ["10-yr implied CAGR",                    `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol],
-              ["2035E global ad share",                 fPct(finalRow.mktShare),                           "var(--purple)" ],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10 }}>
-              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company.
-              This model sets a yearly share reduction but no price, so buybacks are priced at fair value.
-            </div>
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note="Earnings are NOPAT, so net cash is counted separately: today's balance plus FCF, less buybacks at the exit P/E." />
 
           {/* phase legend */}
           <div className="phase-legend">
@@ -390,7 +332,7 @@ export default function MetaModelShell({
             Intrinsic Value / Share ($) — {sc.charAt(0).toUpperCase() + sc.slice(1)} Margin &amp; Capex Profile
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = Ad Market Growth · Columns = Capex ROIC · WACC held at {fPct(wacc)} · Terminal g {fPct(termG)} · Highlighted = current sliders
+            Rows = Ad Market Growth · Columns = Capex ROIC · WACC held at {fPct(wacc)} · Exit P/E {exitPE}× · Highlighted = current sliders
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="sens-table">
@@ -455,13 +397,16 @@ export default function MetaModelShell({
             ))}
           </div>
 
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc} marginTop={28}
+            run={(s, pe) => runMetaDCF(model, s, wacc, pe, roic, adMktGrowth).exit} />
+
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal Growth / {fPct(model.roicDefault)} ROIC / {fPct(model.adMarketGrowthDefault)} Ad Growth
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E / {fPct(model.roicDefault)} ROIC / {fPct(model.adMarketGrowthDefault)} Ad Growth
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as Scenario[]).map(s => {
-              const m2 = runMetaDCF(model, s, model.waccDefault, model.termGrowth, model.roicDefault, model.adMarketGrowthDefault)
+              const m2 = runMetaDCF(model, s, model.waccDefault, model.exitPE, model.roicDefault, model.adMarketGrowthDefault)
               const mt = SC_COLORS[s]
               return (
                 <div key={s} className="sc-card" style={{ background: mt.dim + "88", border: `1px solid ${mt.color}44` }}>
@@ -475,7 +420,7 @@ export default function MetaModelShell({
                   <div className="sc-card-stat">2035E Rev: {fB(m2.rows[9].rev)}</div>
                   <div className="sc-card-stat">2035E FCF: {fB(m2.rows[9].fcf)}</div>
                   <div className="sc-card-stat">2035E Ad Share: {fPct(m2.rows[9].mktShare)}</div>
-                  <div className="sc-card-stat">EV: {fB(m2.ev)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                 </div>
               )
             })}
@@ -536,7 +481,7 @@ export default function MetaModelShell({
                 ["Base capex path (2027→35)", model.scenarios.base.capexPct.map(c => fPct(c)).join(" → ")],
                 ["Default ROIC",              fPct(model.roicDefault) + " (adjustable via slider)"],
                 ["Buyback schedule",          model.buybackSchedule.map(b => fPct(b)).join(" → ")],
-                ["Buyback price",             "Fair value (model equity value ÷ shares in that year)"],
+                ["Buyback price",             "Exit P/E × that year's NOPAT, plus net cash, per share"],
                 ["Shares outstanding",        model.sharesOut + "B diluted"],
               ],
             },
@@ -545,11 +490,10 @@ export default function MetaModelShell({
               color: "var(--purple)",
               rows: [
                 ["Default WACC",              fPct(model.waccDefault)],
-                ["Default terminal growth",   fPct(model.termGrowth)],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
                 ["Default ROIC",              fPct(model.roicDefault)],
                 ["Default ad market growth",  fPct(model.adMarketGrowthDefault)],
-                ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
-                ["Net cash (FY2025A)",        `$${model.netCash}B — added to equity value`],
+                ["Net cash (FY2025A)",        `$${model.netCash}B — grows with FCF left after buybacks, added in year 10`],
                 ["Current price reference",   `$${model.currentPrice}/share`],
                 ["Model last updated",        model.lastUpdated],
               ],

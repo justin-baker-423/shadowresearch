@@ -4,20 +4,22 @@
 //  Inputs:
 //    • revGrowth  — uniform annual revenue growth (slider: 2–8%)
 //    • opMargin   — uniform adj operating margin (slider: 11–16%)
-//    • wacc       — discount rate
-//    • termG      — terminal growth rate
+//    • exitPE     — P/E in year 10; also prices the buybacks
+//    • wacc       — discounts the year-10 price and dividends to today
 //
-//  UFCF = NOPAT + D&A − Capex  (pre-interest, for EV via WACC)
-//  Equity = EV − initial net debt ($49.9B)
-//
-//  Capital waterfall (for display):
+//  Capital waterfall:
 //    Net Income → Dividends → Debt paydown (until ND/EBITDA < trigger)
-//    → Buybacks (residual FCF at assumed P/E × EPS)
+//    → Buybacks (residual FCF at exit P/E × EPS)
+//
+//  Value: dividends + year-10 net income × exit P/E ÷ ending shares
+//  (exit-value.ts). Net income is after interest, so debt is not
+//  subtracted again.
 //
 //  Dividend growth tied to EPS growth YoY (floored — HD won't cut)
 // ─────────────────────────────────────────────────────────────────
 
 import type { HDModelConfig } from "./hd-models"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface HDRow {
   year:           number
@@ -28,7 +30,7 @@ export interface HDRow {
   dna:            number   // $B (revenue × dnaRate)
   capex:          number   // $B (revenue × capexRate)
   ufcf:           number   // $B (NOPAT + D&A − Capex)
-  pvFcf:          number   // $B (discounted UFCF)
+  priceAtPE:   number   // year-end share price at the exit P/E
 
   // Capital waterfall (levered view, for display)
   interest:       number   // $B (start-of-year netDebt × avgIntRate)
@@ -48,15 +50,10 @@ export interface HDRow {
 
 export interface HDResult {
   rows:        HDRow[]
-  pvTv:        number   // PV of terminal value
-  sumPvFcf:    number   // Σ PV(UFCF)
-  ev:          number   // Enterprise value ($B)
-  equity:      number   // Equity value ($B) = EV − initial net debt
-  perShare:    number   // Equity / initial shares
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
   updown:      number   // % vs current price
-  tvWeight:    number   // PV(TV) / EV
-  gordon:      number   // TV Gordon multiple
-  impliedCAGR: number   // WACC-accreted fair value → CAGR from current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function runHDDCF(
@@ -64,7 +61,7 @@ export function runHDDCF(
   revGrowth: number,
   opMargin:  number,
   wacc:      number,
-  termG:     number,
+  exitPE:     number,
 ): HDResult {
   const rows: HDRow[] = []
 
@@ -106,17 +103,17 @@ export function runHDDCF(
       debtRepaid = Math.max(0, fcfAfterDiv)
     } else {
       buybacks      = Math.max(0, fcfAfterDiv)
-      const buyPrice = Math.max(1, eps * model.buybackPE)
+      const buyPrice = Math.max(1, eps * exitPE)
       sharesRetired  = buybacks / buyPrice
     }
 
-    const pvFcf = ufcf / Math.pow(1 + wacc, i + 1)
 
     rows.push({
-      year, revenue, ebit, ebitda, nopat, dna, capex, ufcf, pvFcf,
+      year, revenue, ebit, ebitda, nopat, dna, capex, ufcf,
       interest, netIncome, eps, dps, divGrowth, totalDiv,
       fcfAfterDiv, debtRepaid, buybacks, sharesRetired,
       shares, netDebt, netDebtEbitda: leverageRatio,
+      priceAtPE: sharePrice(exitPE, netIncome, 0, shares - sharesRetired),
     })
 
     prevEps = eps
@@ -125,30 +122,19 @@ export function runHDDCF(
     netDebt = Math.max(0, netDebt - debtRepaid)
   }
 
-  // Terminal value on year-10 UFCF
-  const lastUFCF = rows[9].ufcf
-  const gordon   = (1 + termG) / (wacc - termG)
-  const tv       = lastUFCF * gordon
-  const pvTv     = tv / Math.pow(1 + wacc, 10)
-
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-  const ev       = sumPvFcf + pvTv
-
-  // Equity: EV minus INITIAL net debt (EV already prices in future cash generation)
-  const equity   = ev - model.netDebt
-  const perShare = equity / model.sharesOut
-
-  const impliedCAGR =
-    perShare > 0 && model.currentPrice > 0
-      ? Math.pow((perShare * Math.pow(1 + wacc, 10)) / model.currentPrice, 1 / 10) - 1
-      : 0
+  const exit = exitValue({
+    exitPE, wacc, currentPrice: model.currentPrice, sharesOut: model.sharesOut,
+    firstEarnings: rows[0].netIncome,
+    lastEarnings:  rows[9].netIncome,
+    endingShares:  shares,
+    dps:           rows.map(r => r.dps),
+  })
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare,
-    updown:   (perShare / model.currentPrice - 1) * 100,
-    tvWeight: ev > 0 ? pvTv / ev : 0,
-    gordon,
-    impliedCAGR,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
 }
 
@@ -162,32 +148,12 @@ export interface HDSensRevMargin {
 export function buildHDSensRevMargin(
   model: HDModelConfig,
   wacc:  number,
-  termG: number,
+  exitPE: number,
 ): HDSensRevMargin {
   const revGrowths = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08]
   const opMargins  = [0.110, 0.120, 0.130, 0.135, 0.140, 0.150, 0.160]
   const grid = opMargins.map(om =>
-    revGrowths.map(rg => Math.round(runHDDCF(model, rg, om, wacc, termG).perShare)),
+    revGrowths.map(rg => Math.round(runHDDCF(model, rg, om, wacc, exitPE).perShare)),
   )
   return { revGrowths, opMargins, grid }
-}
-
-// ── Sensitivity: WACC × Terminal Growth → intrinsic value ──────────
-export interface HDSensWaccTg {
-  waccs:  number[]
-  tgrows: number[]
-  grid:   number[][]   // [tg row][wacc col] → per share value
-}
-
-export function buildHDSensWaccTg(
-  model:     HDModelConfig,
-  revGrowth: number,
-  opMargin:  number,
-): HDSensWaccTg {
-  const waccs  = [0.070, 0.075, 0.080, 0.085, 0.090, 0.095, 0.100]
-  const tgrows = [0.015, 0.020, 0.025, 0.030, 0.035]
-  const grid   = tgrows.map(tg =>
-    waccs.map(w => Math.round(runHDDCF(model, revGrowth, opMargin, w, tg).perShare)),
-  )
-  return { waccs, tgrows, grid }
 }

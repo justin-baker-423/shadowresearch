@@ -13,6 +13,7 @@
 //  NI ≈ FCF + 13pp  (D&A 17% − CapEx 30% = −13pp drag reversed)
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 import type { ModelConfig } from "./models"
 
 export const TSM_MODELS: ModelConfig[] = [
@@ -35,7 +36,10 @@ export const TSM_MODELS: ModelConfig[] = [
     taxRate:      0,        // embedded in FCF margins (~15% effective, incl. R&D incentives)
     sbcHaircut:   0,        // net capex drag already embedded; TSMC SBC is negligible
     buybackRate:  0,        // no buyback program — capital returned via dividends only
-    termGrowth:   0.03,
+    dps0:         3.80,     // $/ADR a year, grown with EPS
+    growthCapex:  0.13,     // capex 30% − D&A 17% of revenue: earnings that are not free cash
+    earningsAfterInterest: true, // NI margins include interest income
+    exitPE:       STANDARD_EXIT_PE,
     waccDefault:  0.10,
 
     accentColor:  "#e31837",  // TSMC red

@@ -49,7 +49,6 @@ type CardEntry = {
   updown: number
   intrinsicPerShare: number
   labelIV: string
-  extraLine?: string
 }
 
 async function yahooPrice(ticker: string): Promise<number | null> {
@@ -92,7 +91,7 @@ export default async function Home() {
         }
         return livePrice ? { ...m, currentPrice: livePrice } : m
       })()
-      const result = runDCF(adj, "base", adj.waccDefault, adj.termGrowth)
+      const result = runDCF(adj, "base", adj.waccDefault, adj.exitPE)
       const curr = adj.currency === "EUR" ? "€" : adj.currency === "GBP" ? "£" : "$"
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
@@ -109,7 +108,7 @@ export default async function Home() {
     META_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runMetaDCF(adj, "base", adj.waccDefault, adj.termGrowth, adj.roicDefault)
+      const result = runMetaDCF(adj, "base", adj.waccDefault, adj.exitPE, adj.roicDefault)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
@@ -141,7 +140,7 @@ export default async function Home() {
     LEMONADE_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runLemonadeDCF(adj, adj.waccDefault, adj.termGrowth)
+      const result = runLemonadeDCF(adj, adj.lossRatioDefault, adj.termGrowth)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
@@ -157,14 +156,13 @@ export default async function Home() {
     DEERE_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runDeereDCF(adj, "base", adj.subPctDefault, adj.waccDefault, adj.termGrowth)
+      const result = runDeereDCF(adj, "base", adj.subPctDefault, adj.waccDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
         exchange: m.exchange ?? "", currency: "$",
         cagr: result.impliedCAGR, updown: result.updown,
-        intrinsicPerShare: result.intrinsicPerShare, labelIV: "Base IV",
-        extraLine: `Avg div yield: ${(result.avgDivYield15xPE * 100).toFixed(1)}% (15× P/E)`,
+        intrinsicPerShare: result.perShare, labelIV: "Base IV",
       })
     })
   )
@@ -174,7 +172,7 @@ export default async function Home() {
     CELSIUS_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runDCF(adj, "base", adj.waccDefault, adj.termGrowth)
+      const result = runDCF(adj, "base", adj.waccDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
@@ -206,7 +204,7 @@ export default async function Home() {
     QXO_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runQxoDCF(adj, "base", adj.waccDefault, adj.termGrowth, adj.sharesOut)
+      const result = runQxoDCF(adj, "base", adj.waccDefault, adj.exitPE, adj.sharesOut)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
@@ -229,7 +227,7 @@ export default async function Home() {
         adj.scenarios.base.softwareGrowth,
         adj.scenarios.base.softwareMarginTarget,
         adj.waccDefault,
-        adj.termGrowth,
+        adj.exitPE,
       )
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
@@ -246,14 +244,13 @@ export default async function Home() {
     LVMH_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runLvmhDCF(adj, "base", adj.waccDefault, adj.termGrowth, fx)
+      const result = runLvmhDCF(adj, "base", adj.waccDefault, adj.exitPE, fx)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
         exchange: m.exchange ?? "", currency: "$",
         cagr: result.impliedCAGR, updown: result.updown,
         intrinsicPerShare: result.perShare, labelIV: "Base IV",
-        extraLine: `+ ${(result.divYieldAdr * 100).toFixed(1)}% dividend`,
       })
     })
   )
@@ -263,7 +260,7 @@ export default async function Home() {
     NETFLIX_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runNetflixDCF(adj, "base", adj.waccDefault, adj.termGrowth)
+      const result = runNetflixDCF(adj, "base", adj.waccDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
@@ -279,14 +276,13 @@ export default async function Home() {
     HERSHEY_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runHersheyDCF(adj, "base", adj.waccDefault, adj.termGrowth)
+      const result = runHersheyDCF(adj, "base", adj.waccDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
         exchange: m.exchange ?? "", currency: "$",
         cagr: result.impliedCAGR, updown: result.updown,
         intrinsicPerShare: result.perShare, labelIV: "Base IV",
-        extraLine: `+ ${(result.divYieldFwd * 100).toFixed(1)}% dividend`,
       })
     })
   )
@@ -296,14 +292,13 @@ export default async function Home() {
     COSTCO_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runCostcoDCF(adj, "base", adj.waccDefault, adj.termGrowth)
+      const result = runCostcoDCF(adj, "base", adj.waccDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
         exchange: m.exchange ?? "", currency: "$",
         cagr: result.impliedCAGR, updown: result.updown,
         intrinsicPerShare: result.perShare, labelIV: "Base IV",
-        extraLine: `+ ${(result.divYieldFwd * 100).toFixed(1)}% dividend`,
       })
     })
   )
@@ -381,7 +376,7 @@ export default async function Home() {
         <h1>Shadow Research</h1>
         <p>
           Discounted cash flow models built from first principles.
-          Each model is interactive — adjust WACC, terminal growth, and
+          Each model is interactive — adjust WACC, the exit multiple, and
           scenario assumptions using the sliders inside.
         </p>
       </div>
@@ -423,11 +418,6 @@ export default async function Home() {
               <div className="model-card-cagr" style={{ color: upCol }}>
                 10-yr CAGR: {c.cagr > 0 ? "+" : ""}{(c.cagr * 100).toFixed(1)}%
               </div>
-              {c.extraLine && (
-                <div className="model-card-cagr" style={{ color: c.accentColor ?? "var(--accent)", marginTop: 2 }}>
-                  {c.extraLine}
-                </div>
-              )}
             </Link>
           )
         })}

@@ -1,10 +1,18 @@
 // ─────────────────────────────────────────────────────────────────
 //  dcf-engine.ts  —  Pure calculation functions, no React.
 //  Works with any ModelConfig from models.ts.
+//
+//  earnings = rev × (margin − SBC) × (1 − tax)
+//  Value and return come from a year-10 exit P/E (see exit-value.ts).
+//  Cash is used one of three ways, and is never counted twice:
+//    buybackAllFcf  every dollar buys back stock at the exit P/E
+//    buybackRate    a set % of shares is retired at the exit P/E; the
+//                   cash left over stays in net cash
+//    dps0           dividends grow with EPS; the cash left stays in net cash
 // ─────────────────────────────────────────────────────────────────
 
 import type { ModelConfig, Scenario } from "./models"
-import { holderValue, fairValueBuybacks, type HolderValue } from "./buyback-value"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface DCFRow {
   year:        number
@@ -12,39 +20,38 @@ export interface DCFRow {
   revGrowth:   number
   niM:         number   // non-IFRS margin
   oeM:         number   // owner-earnings margin (post SBC haircut)
-  fcfM:        number   // FCF margin (post tax)
-  fcf:         number
-  pvFcf:       number
-  shares:      number
-  sharesBought?: number // shares repurchased via FCF (billions), only when buybackPE is set
+  fcfM:        number   // earnings margin (post tax)
+  fcf:         number   // owner earnings
+  eps:         number   // on beginning-of-year shares
+  dps:         number
+  buyback:     number   // cash spent on buybacks
+  sharesBought: number  // billions
+  shares:      number   // year-end, billions
+  netCash:     number   // year-end
+  priceAtPE:   number   // year-end share price at the exit P/E
 }
 
 export interface DCFResult {
-  rows:         DCFRow[]
-  pvTv:         number
-  sumPvFcf:     number
-  ev:           number
-  equity:       number
-  perShare:     number
-  holder:       HolderValue   // how equity becomes value per share, after buybacks
-  updown:       number   // % vs current price
-  tvWeight:     number   // TV / EV
-  gordon:       number   // TV multiple
-  impliedCAGR:  number   // 10-yr CAGR: fair value accreted at WACC from current price
+  rows:        DCFRow[]
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
+  updown:      number   // % vs current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function runDCF(
   model:  ModelConfig,
   sc:     Scenario,
   wacc:   number,
-  termG:  number,
+  exitPE: number,
 ): DCFResult {
-  const { baseRevenue, sharesOut, netCash, currentPrice,
-          taxRate, sbcHaircut, buybackRate, buybackPE } = model
+  const { baseRevenue, sharesOut, currentPrice, taxRate, sbcHaircut,
+          buybackRate, buybackAllFcf, growthCapex = 0, dps0 = 0 } = model
   const { revGrowth, niMargin } = model.scenarios[sc]
 
-  let rev    = baseRevenue
-  let shares = sharesOut
+  let rev     = baseRevenue
+  let shares  = sharesOut
+  let netCash = model.earningsAfterInterest ? 0 : model.netCash
   const rows: DCFRow[] = []
 
   for (let i = 0; i < 10; i++) {
@@ -54,65 +61,38 @@ export function runDCF(
     const fcfM = oeM * (1 - taxRate)
     const fcf  = rev * fcfM
 
-    let sharesBought: number | undefined
-    if (buybackPE) {
-      // 100% of FCF repurchased at (buybackPE × owner-earnings per share)
-      // buyback price = buybackPE × (fcf / shares)
-      // shares bought = fcf / buyback price = shares / buybackPE
-      sharesBought = shares / buybackPE
-      shares = shares - sharesBought
-    } else {
-      shares = shares * (1 - buybackRate)
-    }
+    const eps      = fcf / shares
+    const dps      = i === 0 ? dps0 : dps0 * eps / rows[0].eps
+    const price    = sharePrice(exitPE, fcf, netCash, shares)
+    const cashFlow = fcf - rev * growthCapex
+    const buyback  = buybackAllFcf ? cashFlow : shares * buybackRate * price
+    const sharesBought = buyback / price
+
+    netCash += cashFlow - buyback - dps * shares
+    shares  -= sharesBought
 
     rows.push({
       year:      2026 + i,
       rev,
       revGrowth: revGrowth[i],
-      niM, oeM, fcfM, fcf,
-      pvFcf: fcf / Math.pow(1 + wacc, i + 1),
-      shares,
-      sharesBought,
+      niM, oeM, fcfM, fcf, eps, dps, buyback, sharesBought, shares, netCash,
+      priceAtPE: sharePrice(exitPE, fcf, netCash, shares),
     })
   }
 
-  const lastFCF  = rows[9].fcf
-  const gordon   = (1 + termG) / (wacc - termG)
-  const tv       = lastFCF * gordon
-  const pvTv     = tv / Math.pow(1 + wacc, 10)
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-  const ev       = sumPvFcf + pvTv
-  const equity   = ev + netCash
-  const buybacks = buybackPE
-    ? rows.map(r => r.fcf)
-    : fairValueBuybacks(equity, wacc, sharesOut, rows.map(r => r.shares))
-  const holder   = holderValue({ equity, wacc, endingShares: rows[9].shares, buybacks })
-  const perShare = holder.perShare
-
-  // Fair value accreted at WACC for 10 years, divided by current price → CAGR
-  const fvYear10     = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR  = Math.pow(fvYear10 / currentPrice, 0.1) - 1
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].fcf,
+    lastEarnings:  rows[9].fcf,
+    endingShares:  shares,
+    endingNetCash: netCash,
+    dps:           rows.map(r => r.dps),
+  })
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare, holder,
-    updown:      (perShare / currentPrice - 1) * 100,
-    tvWeight:    pvTv / ev,
-    gordon,
-    impliedCAGR,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
-}
-
-export interface SensResult {
-  waccs:  number[]
-  tgrows: number[]
-  grid:   number[][]   // [termG row][wacc col] → intrinsic value
-}
-
-export function buildSensitivity(model: ModelConfig, sc: Scenario): SensResult {
-  const waccs  = [0.08, 0.09, 0.10, 0.11, 0.12]
-  const tgrows = [0.020, 0.025, 0.030, 0.035, 0.040]
-  const grid   = tgrows.map(tg =>
-    waccs.map(w => Math.round(runDCF(model, sc, w, tg).perShare))
-  )
-  return { waccs, tgrows, grid }
 }

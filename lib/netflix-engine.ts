@@ -33,14 +33,15 @@
 //  Capital allocation (cash-floor buybacks): a cash balance is tracked
 //  year-by-year, building by levered FCF (UFCF − after-tax net interest).
 //  Netflix holds 2 months of revenue (rev ÷ 6) as cash; ALL cash above
-//  that floor sweeps into repurchases at 25× that year's EPS. The
-//  cash spent comes out of equity value, and the rest is divided by the
-//  reduced ending share count (see buyback-value.ts). Net income
-//  (EBIT − net interest, taxed) prices the buyback; the DCF's EV itself stays on unlevered FCF.
+//  that floor sweeps into repurchases at the exit P/E × that year's EPS.
+//
+//  Value: year-10 net income × exit P/E ÷ ending shares (exit-value.ts).
+//  Net income is after interest, so net debt is not subtracted again, and
+//  the cash floor is treated as operating cash and not added.
 // ─────────────────────────────────────────────────────────────────
 
 import type { NetflixModelConfig, Scenario } from "./netflix-models"
-import { holderValue, type HolderValue } from "./buyback-value"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface NetflixDCFRow {
   year:            number
@@ -67,7 +68,7 @@ export interface NetflixDCFRow {
   otherDA:         number
   fcf:             number
   fcfM:            number
-  pvFcf:           number
+  priceAtPE:   number   // year-end share price at the exit P/E
   leveredFCF:      number   // UFCF − after-tax net interest (cash that lands on the balance sheet)
   cashTarget:      number   // 2 months of revenue held as cash
   cashEnd:         number   // cash & equivalents at END of period
@@ -78,30 +79,24 @@ export interface NetflixDCFRow {
 
 export interface NetflixDCFResult {
   rows:        NetflixDCFRow[]
-  pvTv:        number
-  sumPvFcf:    number
-  ev:          number
-  equity:      number
-  perShare:    number
-  holder:      HolderValue   // how equity becomes value per share, after buybacks
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
   updown:      number   // % vs current price
-  tvWeight:    number   // pvTv / ev
-  gordon:      number   // terminal multiple
-  impliedCAGR: number   // 10-yr CAGR accreting fair value at WACC from current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function runNetflixDCF(
   model: NetflixModelConfig,
   sc:    Scenario,
   wacc:  number,
-  termG: number,
+  exitPE: number,
 ): NetflixDCFResult {
   const {
-    baseRevenue, sharesOut, netCash, currentPrice, taxRate,
+    baseRevenue, sharesOut, currentPrice, taxRate,
     contentAssetBase, content2026Spend, contentSpendRatio, contentAmortBase,
     nonContentCOGSBase,
     marketingPct, techDevPct, gaPct, capexBase, otherDABase,
-    cashBase, cashMonthsTarget, buybackPE, netInterestBase,
+    cashBase, cashMonthsTarget, netInterestBase,
   } = model
   const {
     revGrowth, contentSpendGrowthSpread,
@@ -150,7 +145,7 @@ export function runNetflixDCF(
     const ebit  = grossProfit - marketing - techDev - ga
     const nopat = ebit * (1 - taxRate)
 
-    // Net income (levered) — only used to price buybacks at a P/E multiple.
+    // Net income (levered) — drives EPS, the buyback price and the exit price.
     // Net interest held flat; the DCF's FCF itself stays unlevered.
     const netIncome = (ebit - netInterestBase) * (1 - taxRate)
     const eps       = netIncome / shares
@@ -164,13 +159,13 @@ export function runNetflixDCF(
 
     // Cash-floor buybacks: cash builds by levered FCF (UFCF less after-tax
     // net interest), Netflix holds 2 months of revenue, and ALL cash above
-    // that floor sweeps into repurchases at buybackPE × EPS.
+    // that floor sweeps into repurchases at the exit P/E × EPS.
     const leveredFCF   = fcf - netInterestBase * (1 - taxRate)
     const cashTarget   = rev * (cashMonthsTarget / 12)
     const cashAvail    = cash + leveredFCF
     const buyback      = Math.max(0, cashAvail - cashTarget)
     cash               = cashAvail - buyback   // = min(cashAvail, cashTarget)
-    const buybackPrice = buybackPE * eps
+    const buybackPrice = exitPE * eps
     const sharesBought = buybackPrice > 0 ? buyback / buybackPrice : 0
     shares = shares - sharesBought
 
@@ -199,7 +194,7 @@ export function runNetflixDCF(
       otherDA,
       fcf,
       fcfM:           fcf / rev,
-      pvFcf:          fcf / Math.pow(1 + wacc, i + 1),
+      priceAtPE:      sharePrice(exitPE, netIncome, 0, shares),
       leveredFCF,
       cashTarget,
       cashEnd:        cash,
@@ -209,47 +204,17 @@ export function runNetflixDCF(
     })
   }
 
-  const lastFCF  = rows[9].fcf
-  const gordon   = (1 + termG) / (wacc - termG)
-  const tv       = lastFCF * gordon
-  const pvTv     = tv / Math.pow(1 + wacc, 10)
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-  const ev       = sumPvFcf + pvTv
-  const equity   = ev + netCash
-  const holder   = holderValue({
-    equity, wacc, endingShares: rows[9].shares, buybacks: rows.map(r => r.buyback),
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].netIncome,
+    lastEarnings:  rows[9].netIncome,
+    endingShares:  shares,
   })
-  const perShare = holder.perShare
-
-  const fvYear10    = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = Math.pow(fvYear10 / currentPrice, 0.1) - 1
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare, holder,
-    updown:      (perShare / currentPrice - 1) * 100,
-    tvWeight:    pvTv / ev,
-    gordon,
-    impliedCAGR,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
-}
-
-// ─────────────────────────────────────────────────────────────────
-//  Sensitivity: WACC (columns) × terminal growth (rows) — classical
-// ─────────────────────────────────────────────────────────────────
-export interface NetflixSensResult {
-  waccs:  number[]
-  tgrows: number[]
-  grid:   number[][]   // [termG row][wacc col] → intrinsic value/share
-}
-
-export function buildNetflixSensitivity(
-  model: NetflixModelConfig,
-  sc:    Scenario,
-): NetflixSensResult {
-  const waccs  = [0.08, 0.09, 0.10, 0.11, 0.12]
-  const tgrows = [0.020, 0.025, 0.030, 0.035, 0.040]
-  const grid   = tgrows.map(tg =>
-    waccs.map(w => Math.round(runNetflixDCF(model, sc, w, tg).perShare))
-  )
-  return { waccs, tgrows, grid }
 }

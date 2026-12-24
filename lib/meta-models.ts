@@ -7,6 +7,7 @@
 //  anchored to management guidance. Reality Labs is fully excluded.
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 import type { Scenario } from "./models"
 export type { Scenario }
 
@@ -52,7 +53,7 @@ export interface MetaModelConfig {
   // Per-year share reduction; 10 values (2026–2035)
   buybackSchedule: number[]
 
-  termGrowth:   number       // default terminal growth rate
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   waccDefault:  number       // default WACC
 
   // ── D&A model (PP&E-derived) ──────────────────────────────────
@@ -101,7 +102,7 @@ export const META_MODELS: MetaModelConfig[] = [
     // 0% buyback in 2026 (capex absorption), then ramp up
     buybackSchedule: [0, 0.015, 0.015, 0.015, 0.020, 0.020, 0.025, 0.025, 0.025, 0.025],
 
-    termGrowth:  0.035,
+    exitPE:       STANDARD_EXIT_PE,
     waccDefault: 0.10,
 
     assetLife:   10,         // 10-yr average useful life → daRate = 10%

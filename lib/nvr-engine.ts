@@ -6,28 +6,20 @@
 //  Net income   = EBIT × (1 − tax)        [net cash is small, so ≈ NOPAT]
 //  FCF          = net income × fcfConversion
 //
-//  1. DCF (headline)
-//     Equity   = Σ PV(FCF) + PV(TV) + net cash
-//     EPS(t)   = net income ÷ beginning-of-year shares
-//     price(t) = buybackPE × EPS(t)
-//     retired  = FCF(t) ÷ price(t)
-//     perShare = (Equity − Σ PV(FCF spent on buybacks)) ÷ ENDING shares
-//     CAGR     = (perShare × (1+w)^10 ÷ price)^(1/10) − 1
-//     The buyback cash comes out before dividing (see buyback-value.ts).
-//
-//  2. Exit-multiple cross-check
-//     CAGR     = (exitPE × EPS(year 10) ÷ price)^(1/10) − 1
+//  EPS(t)       = net income ÷ beginning-of-year shares
+//  Buybacks       100% of FCF at the exit P/E × EPS, net cash included
+//  Value          year-10 net income × exit P/E + net cash, ÷ ending shares
+//                 (exit-value.ts)
 // ─────────────────────────────────────────────────────────────────
 
 import type { NvrModelConfig } from "./nvr-models"
-import { holderValue, type HolderValue } from "./buyback-value"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface NvrInputs {
   grossMargin:   number
   revGrowth:     number
   wacc:          number
-  termG:         number
-  buybackPE:     number
+  exitPE:        number
   fcfConversion: number
 }
 
@@ -40,28 +32,20 @@ export interface NvrRow {
   ebit:          number   // $B
   ni:            number   // $B
   fcf:           number   // $B
-  pvFcf:         number   // $B
   sharesStart:   number   // billions
   eps:           number   // $
   buybackPrice:  number   // $
   sharesRetired: number   // billions
   sharesEnd:     number   // billions
+  priceAtPE:   number   // year-end share price at the exit P/E
 }
 
 export interface NvrResult {
-  rows:         NvrRow[]
-  sumPvFcf:     number
-  pvTv:         number
-  ev:           number
-  equity:       number
-  perShare:     number
-  holder:       HolderValue   // how equity becomes value per share, after buybacks
-  gordon:       number
-  tvWeight:     number
-  updown:       number   // % vs current price
-  impliedCAGR:  number   // WACC-accreted, 10 years
-  exitPrice:    number   // exitPE × year-10 EPS
-  buybackCAGR:  number
+  rows:        NvrRow[]
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
+  updown:      number   // % vs current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function nvrInputs(model: NvrModelConfig, grossMargin = model.scenarios.base.grossMargin): NvrInputs {
@@ -69,15 +53,14 @@ export function nvrInputs(model: NvrModelConfig, grossMargin = model.scenarios.b
     grossMargin,
     revGrowth:     model.revGrowth,
     wacc:          model.waccDefault,
-    termG:         model.termGrowth,
-    buybackPE:     model.buybackPE,
+    exitPE:        model.exitPE,
     fcfConversion: model.fcfConversion,
   }
 }
 
 export function runNvrDCF(model: NvrModelConfig, inp: NvrInputs): NvrResult {
-  const { grossMargin, revGrowth, wacc, termG, buybackPE, fcfConversion } = inp
-  const { currentPrice, sharesOut } = model
+  const { grossMargin, revGrowth, wacc, exitPE, fcfConversion } = inp
+  const { currentPrice, sharesOut, netCash } = model
 
   const rows: NvrRow[] = []
   let shares = sharesOut
@@ -94,44 +77,34 @@ export function runNvrDCF(model: NvrModelConfig, inp: NvrInputs): NvrResult {
 
     const sharesStart   = shares
     const eps           = ni / sharesStart
-    const buybackPrice  = buybackPE * eps
+    const buybackPrice  = sharePrice(exitPE, ni, netCash, sharesStart)
     const sharesRetired = buybackPrice > 0 ? fcf / buybackPrice : 0
     shares = sharesStart - sharesRetired
 
     rows.push({
       year: model.baseYear + t, rev, gross, sga, mortgage, ebit, ni, fcf,
-      pvFcf: fcf / Math.pow(1 + wacc, t),
+      priceAtPE: sharePrice(exitPE, ni, netCash, shares),
       sharesStart, eps, buybackPrice, sharesRetired, sharesEnd: shares,
     })
   }
 
-  const last     = rows[9]
-  const gordon   = (1 + termG) / (wacc - termG)
-  const pvTv     = last.fcf * gordon / Math.pow(1 + wacc, 10)
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-  const ev       = sumPvFcf + pvTv
-  const equity   = ev + model.netCash
-  const holder   = holderValue({
-    equity, wacc, endingShares: last.sharesEnd,
-    buybacks: rows.map(r => (r.sharesRetired > 0 ? r.fcf : 0)),
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].ni,
+    lastEarnings:  rows[9].ni,
+    endingShares:  shares,
+    endingNetCash: netCash,
   })
-  const perShare = holder.perShare
-
-  const cagr = (end: number) =>
-    end > 0 && currentPrice > 0 ? Math.pow(end / currentPrice, 0.1) - 1 : 0
-  const exitPrice = model.exitPE * last.eps
 
   return {
-    rows, sumPvFcf, pvTv, ev, equity, perShare, holder, gordon,
-    tvWeight:    ev > 0 ? pvTv / ev : 0,
-    updown:      (perShare / currentPrice - 1) * 100,
-    impliedCAGR: cagr(perShare * Math.pow(1 + wacc, 10)),
-    exitPrice,
-    buybackCAGR: cagr(exitPrice),
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
 }
 
-// Highest price today at which the DCF still returns `hurdle` a year.
-export function nvrPriceForReturn(perShare: number, wacc: number, hurdle: number): number {
-  return perShare * Math.pow((1 + wacc) / (1 + hurdle), 10)
+// Highest price today that still returns `hurdle` a year.
+export function nvrPriceForReturn(exitPrice: number, hurdle: number): number {
+  return exitPrice / Math.pow(1 + hurdle, 10)
 }

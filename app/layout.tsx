@@ -39,6 +39,8 @@ import { runCostcoDCF } from "@/lib/costco-engine"
 import { runBerkshireDCF } from "@/lib/berkshire-engine"
 import { runAnthropicDCF } from "@/lib/anthropic-engine"
 import { runAmazonSotp } from "@/lib/amazon-engine"
+import { NVR_MODELS } from "@/lib/nvr-models"
+import { runNvrDCF, nvrInputs } from "@/lib/nvr-engine"
 import { fetchDividendRates } from "@/lib/portfolio/prices"
 
 export const metadata: Metadata = {
@@ -93,6 +95,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     ...ANTHROPIC_MODELS.map(m => m.ticker),
     ...AMAZON_MODELS.map(m => m.ticker),
     ...BERKSHIRE_MODELS.map(m => m.ticker),
+    ...NVR_MODELS.map(m => m.ticker),
     'EURUSD=X',
   ]
   const uniqueTickers = [...new Set(allTickers)]
@@ -272,6 +275,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   for (const m of BERKSHIRE_MODELS) {
     const adj = prices.get(m.ticker) ? { ...m, currentPrice: prices.get(m.ticker)! } : m
     const r = runBerkshireDCF(adj, "base", adj.waccDefault, adj.horizonDefault)
+    items.push({ slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor, cagr: r.impliedCAGR })
+  }
+
+  for (const m of NVR_MODELS) {
+    const adj = prices.get(m.ticker) ? { ...m, currentPrice: prices.get(m.ticker)! } : m
+    const r = runNvrDCF(adj, nvrInputs(adj))
     items.push({ slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor, cagr: r.impliedCAGR })
   }
 

@@ -123,13 +123,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   for (const m of TESLA_MODELS) {
     const adj = prices.get(m.ticker) ? { ...m, currentPrice: prices.get(m.ticker)! } : m
-    const r = runTeslaDCF(adj, adj.waccDefault, adj.termGrowth)
+    const r = runTeslaDCF(adj, adj.waccDefault, adj.exitPE)
     items.push({ slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor, cagr: r.impliedCAGR })
   }
 
   for (const m of LEMONADE_MODELS) {
     const adj = prices.get(m.ticker) ? { ...m, currentPrice: prices.get(m.ticker)! } : m
-    const r = runLemonadeDCF(adj, adj.lossRatioDefault, adj.termGrowth)
+    const r = runLemonadeDCF(adj, adj.lossRatioDefault, adj.exitPE)
     items.push({ slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor, cagr: r.impliedCAGR })
   }
 
@@ -213,7 +213,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   for (const m of ANTHROPIC_MODELS) {
     const adj = prices.get(m.ticker) ? { ...m, currentPrice: prices.get(m.ticker)! } : m
-    const r = runAnthropicDCF(adj, "base", adj.waccDefault, adj.termGrowth)
+    const r = runAnthropicDCF(adj, "base", adj.waccDefault, adj.exitPE)
     items.push({ slug: m.slug, ticker: m.ticker, name: m.name, sector: m.sector, accentColor: m.accentColor, cagr: r.impliedCAGR })
   }
 

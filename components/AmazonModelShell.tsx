@@ -101,7 +101,7 @@ export default function AmazonModelShell({ model, priceSource }: {
     { label: "Commerce",           p: M.commerce,    col: C.green,
       note: `Margin ${fPct2(M.commerce.baseMargin)} → ${fPct2(M.commerce.rows[9].margin)} (automation + leverage) · ${s2c.toFixed(1)}× sales-to-capital` },
     { label: "Anthropic stake",    p: stakePiece,    col: "#d97757",
-      note: `${STAKE_LABELS[basis]} · ${fUsdB(M.stake.value)} today (ANT ${M.stake.antScenario} case) growing ${f0(M.stake.growth * 100)}% a year · no exit P/E, no tax haircut` },
+      note: `${STAKE_LABELS[basis]} · ${fUsdB(M.stake.value)} today (ANT ${M.stake.antScenario} case) · ${model.lastYear} value uses the ANT model's own exit P/E and cash · no tax haircut` },
     { label: "Other bets",         p: M.otherBets,   col: C.red,
       note: obMode === "fade" ? `After-tax Leo + Zoox spend: $${model.otherBets.annualCost}B/yr to ${model.otherBets.flatThrough}, fading to 0 by ${model.otherBets.zeroBy}`
                               : `After-tax Leo + Zoox spend: $${model.otherBets.annualCost}B every year, so it also lowers ${model.lastYear} profit` },
@@ -502,7 +502,7 @@ export default function AmazonModelShell({ model, priceSource }: {
             { title: "Balance Sheet & Anthropic", color: "var(--amber)", rows: [
               ["Net debt", `${fUsdB(model.debt)} total debt face value incl. $6.8B current portion − ${fUsdB(model.cash)} cash & marketable securities (9/30/26) = ${fUsdB(M.netDebt)}. Leases excluded (their cost is in segment results).`],
               ["Other LT liabilities", "Rose $36B → $100B in 2026, most likely deferred tax on the Anthropic gains. Not financial debt, and not deducted: the stake is held and compounds tax-free."],
-              ["Anthropic stake", "15% × dcf-site ANT equity in the matching scenario (bear/base/bull), at ANT's own 10% WACC, then grown 10% a year to 2036. No exit P/E and no tax haircut. The share-basis question stays open; the alternatives are on the Sensitivity tab."],
+              ["Anthropic stake", "15% × dcf-site ANT equity from the ANT model: its 25× exit P/E on 2036 earnings plus its net cash, so no second multiple here. Bear uses ANT bear; base and bull use ANT base, because ANT's bull case differs only after 2036. No tax haircut. The share-basis question stays open; the alternatives are on the Sensitivity tab."],
               ["Correlation", "Anthropic is also one of AWS's two biggest backlog customers (>$100B over 10 years), so a bad Anthropic outcome hits two lines."],
               ["Shares", `${model.sharesOut}B diluted weighted-average (Q3 2026); SBC is a real cost inside segment margins`],
             ]},

@@ -2,6 +2,7 @@
 import { useState, useMemo } from "react"
 import type { LemonadeModelConfig } from "@/lib/lemonade-models"
 import { runLemonadeDCF, buildLemonadeSensitivity } from "@/lib/lemonade-engine"
+import { ExitBridge, ExitPeSlider, exitKpis, fReturn, returnClass } from "@/components/ExitPeSections"
 
 // ── Formatters ─────────────────────────────────────────────────
 function f1(n: number) { return n.toFixed(1) }
@@ -19,14 +20,6 @@ function fB(n: number): string {
 }
 function fShare(n: number): string { return "$" + Math.round(n) }
 
-function sensColor(val: number, currentPrice: number): string {
-  const r = val / currentPrice
-  if (r >= 1.3) return "sens-cell-green"
-  if (r >= 1.0) return "sens-cell-accent"
-  if (r >= 0.7) return "sens-cell-amber"
-  return "sens-cell-red"
-}
-
 // Combined ratio color: green <90%, accent <100%, amber <110%, red ≥110%
 function combinedRatioColor(cr: number): string {
   if (cr < 0.90) return "var(--green)"
@@ -43,10 +36,10 @@ export default function LemonadeModelShell({
   priceSource?: string
 }) {
   const [lossRatio, setLossRatio] = useState(model.lossRatioDefault)
-  const [termG,     setTermG]     = useState(model.termGrowth)
+  const [exitPE,    setExitPE]    = useState(model.exitPE)
   const [tab,       setTab]       = useState<"model" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runLemonadeDCF(model, lossRatio, termG), [model, lossRatio, termG])
+  const M    = useMemo(() => runLemonadeDCF(model, lossRatio, exitPE), [model, lossRatio, exitPE])
   const SENS = useMemo(() => buildLemonadeSensitivity(model),          [model])
 
   const accent = model.accentColor ?? "var(--accent)"
@@ -68,18 +61,7 @@ export default function LemonadeModelShell({
       sub:   `from $${model.currentPrice} today`,
       color: upCol,
     },
-    {
-      label: "Enterprise Value",
-      value: fB(M.ev),
-      sub:   `PV FCFs ${fB(M.sumPvFcf)} · PV TV ${fB(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   "Terminal value weight",
-      color: "var(--amber)",
-    },
+    ...exitKpis(M.exit, 2035),
     {
       label: "2035E IFP",
       value: fB(M.rows[9].ifp),
@@ -103,7 +85,7 @@ export default function LemonadeModelShell({
             {model.ticker}
           </div>
           <div className="model-header-label">
-            {model.name} · {model.exchange} · IFP-Driven DCF
+            {model.name} · {model.exchange} · IFP-Driven Model
           </div>
         </div>
         <div className="model-subline">
@@ -117,9 +99,9 @@ export default function LemonadeModelShell({
           )}
         </div>
         <div className="model-subline">
-          IFP-driven insurance DCF · NEP = IFP × (1−cession) × 0.92 earned ratio ·
+          IFP-driven insurance model · NEP = IFP × (1−cession) × 0.92 earned ratio ·
           Gross loss ratio {fPct(lossRatio)} → {fPct(Math.max(0, lossRatio - 9 * model.lossRatioStepDown))} ·
-          Cession 20 %→0 % step-down · WACC {fPct(model.waccDefault)} · Terminal g {fPct(termG)}
+          Cession 20 %→0 % step-down · WACC {fPct(model.waccDefault)} · Exit P/E {exitPE}×
         </div>
       </div>
 
@@ -137,17 +119,7 @@ export default function LemonadeModelShell({
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: accent }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>1.5%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={accent} />
 
         <div className="control-group">
           <div className="section-label">View</div>
@@ -264,9 +236,8 @@ export default function LemonadeModelShell({
               <thead>
                 <tr>
                   <th>Year</th>
-                  <th>NOPAT</th>
+                  <th>Net income</th>
                   <th>FCF</th>
-                  <th>PV of FCF</th>
                   <th>Cash Balance</th>
                   <th>Book Equity</th>
                   <th>Book Eq / Share</th>
@@ -289,9 +260,6 @@ export default function LemonadeModelShell({
                       <td style={{ color: isLoss ? "var(--red)" : "var(--text-1)", fontWeight: isLoss ? 600 : 400 }}>
                         {fB(r.fcf)}
                       </td>
-                      <td style={{ color: isLoss ? "var(--red-dim)" : "var(--accent)" }}>
-                        {fB(r.pvFcf)}
-                      </td>
                       <td style={{ color: r.cashBalance < 0 ? "var(--red)" : "var(--green)" }}>
                         {fB(r.cashBalance)}
                       </td>
@@ -308,46 +276,12 @@ export default function LemonadeModelShell({
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={3} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(model.waccDefault)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                  <td colSpan={5} />
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={3} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                  <td colSpan={5} />
-                </tr>
-              </tfoot>
             </table>
           </div>
 
-          {/* ── SECTION 3: EV → Per-Share Bridge ───────────── */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {[
-              ["Enterprise Value",                    fB(M.ev),                                       "var(--text-1)"],
-              [`(+) Net cash (FY${model.baseYear}E)`, fB(model.netCash),                              "var(--green)" ],
-              ...(model.gcObligationB > 0
-                ? [["(−) GC obligation (quasi-debt)",  `(${fB(model.gcObligationB)})`,                "var(--red)"  ] as [string,string,string]]
-                : [["(−) GC obligation",               "not set — update gcObligationB in lemonade-models.ts", "var(--text-3)"] as [string,string,string]]
-              ),
-              ["Equity Value",                        fB(M.equity),                                   "var(--accent)"],
-              ["÷ Terminal-year shares",              Math.round(M.rows[9].shares * 1000) + "mm",     "var(--text-2)"],
-              ["Intrinsic Value / Share",             fShare(M.perShare),                             accent         ],
-              ["Current price reference",             `$${model.currentPrice}`,                       "var(--text-3)"],
-              ["Implied upside / (downside)",         `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,  upCol          ],
-              ["10-yr implied CAGR",                  `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          {/* ── SECTION 3: Exit P/E bridge ─────────────────── */}
+          <ExitBridge exit={M.exit} year={2035} wacc={model.waccDefault} currentPrice={model.currentPrice} color={accent}
+            note={`Net income already includes ${fB(M.rows[9].investmentIncome)} of investment income on cash and float, so the ${fB(M.rows[9].cashBalance)} cash balance is not added on top. Much of an insurer's cash also backs policyholder claims.`} />
 
           {/* phase legend */}
           <div className="phase-legend">
@@ -361,7 +295,7 @@ export default function LemonadeModelShell({
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              2031–2035: Scale → combined ratio collapse → terminal approach
+              2031–2035: Scale → combined ratio collapse
             </div>
             <span style={{ fontSize: 11, color: accent }}>★ = Phase 3 start (2031)</span>
           </div>
@@ -371,20 +305,18 @@ export default function LemonadeModelShell({
       {/* ── SENSITIVITY TAB ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">Intrinsic Value / Share ($)</div>
+          <div className="section-label">10-yr Implied CAGR by Loss Ratio and Exit P/E</div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = starting gross loss ratio (yr 1) · Columns = terminal IFP growth · Highlighted = current sliders ·
-            WACC fixed at {fPct(model.waccDefault)}
-            {model.gcObligationB > 0 && ` · GC obligation of ${fB(model.gcObligationB)} deducted`}
+            Rows = starting gross loss ratio (yr 1) · Columns = exit P/E · Highlighted = current sliders
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="sens-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left" }}>Loss Ratio ↓ / Term g →</th>
-                  {SENS.tgrows.map(tg => (
-                    <th key={tg} style={{ color: Math.abs(tg - termG) < 0.001 ? accent : "var(--text-3)", fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400 }}>
-                      {fPct(tg)}
+                  <th style={{ textAlign: "left" }}>Loss Ratio ↓ / Exit P/E →</th>
+                  {SENS.pes.map(pe => (
+                    <th key={pe} style={{ color: pe === exitPE ? accent : "var(--text-3)", fontWeight: pe === exitPE ? 700 : 400 }}>
+                      {pe}×
                     </th>
                   ))}
                 </tr>
@@ -395,14 +327,14 @@ export default function LemonadeModelShell({
                     <td style={{ color: Math.abs(lr - lossRatio) < 0.001 ? accent : "var(--text-2)", fontWeight: Math.abs(lr - lossRatio) < 0.001 ? 700 : 400 }}>
                       {fPct(lr)}
                     </td>
-                    {SENS.tgrows.map((tg, ci) => {
+                    {SENS.pes.map((pe, ci) => {
                       const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(lr - lossRatio) < 0.001 && Math.abs(tg - termG) < 0.001
-                      const cls = sensColor(val, model.currentPrice)
+                      const sel = Math.abs(lr - lossRatio) < 0.001 && pe === exitPE
+                      const cls = returnClass(val)
                       return (
-                        <td key={tg} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
+                        <td key={pe} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
                           style={sel ? { borderColor: accent, color: accent } : {}}>
-                          ${val}
+                          {fReturn(val)}
                         </td>
                       )
                     })}
@@ -414,10 +346,10 @@ export default function LemonadeModelShell({
 
           <div className="sens-legend">
             {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
+              ["var(--green)",  "var(--green-dim)",  "20% or more (hurdle)"],
+              ["var(--accent)", "var(--accent-dim)", "10–20%"],
+              ["var(--amber)",  "var(--amber-dim)",  "0–10%"],
+              ["var(--red)",    "var(--red-dim)",    "Below 0%"],
             ].map(([col, bg, lbl]) => (
               <div key={lbl} className="sens-legend-item" style={{ color: col }}>
                 <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
@@ -439,7 +371,6 @@ export default function LemonadeModelShell({
                 ["Base IFP (FY2025E)", `$${model.baseIfp.toFixed(3)}B (${Math.round(model.baseIfp * 1000)}mm)`],
                 ["IFP growth yrs 1–5", "~27.5%/yr"],
                 ["IFP growth yrs 6–10", "~17.5%/yr"],
-                ["Terminal IFP growth", fPct(model.termGrowth)],
                 ["2035E IFP", fB(model.ifpSchedule[9])],
                 ["2035E NEP", fB(model.nepSchedule[9])],
               ],
@@ -464,22 +395,18 @@ export default function LemonadeModelShell({
               rows: [
                 ["GC commission (in EBIT)", "Already reflected — 16% synthetic commission on financed IFP"],
                 ["GC commission (2026–2031)", "Explicit line item in P&L waterfall"],
-                ["Additional GC obligation", model.gcObligationB > 0
-                  ? `${fB(model.gcObligationB)} deducted from equity (set in model config)`
-                  : "Not yet set — update gcObligationB in lemonade-models.ts with verified balance"
-                ],
-                ["Nature of obligation", "Quasi-debt: committed facility balance, profit-participation, or termination fee not captured in operating cash flows"],
+                ["GC financing balance", "$231.6M outstanding at 9/30/26 (10-Q). Not deducted separately: its cost is the commission above"],
               ],
             },
             {
               title: "NOPAT, FCF & Capital",
               color: "var(--amber)",
               rows: [
-                ["NOPAT treatment", "Full loss in yr 1 (no DTA); EBIT × (1−25% tax) for profitable years"],
-                ["FCF vs NOPAT", "FCF ≈ NOPAT + ~$10mm D&A (software intangibles amortisation)"],
+                ["Net income treatment", "Full loss in yr 1 (no DTA); EBIT × (1−25% tax) for profitable years"],
+                ["FCF vs net income", "FCF ≈ net income + ~$10mm D&A (software intangibles amortisation)"],
                 ["Dilution schedule", "+1.5%/yr yrs 1–3 · +0.5%/yr yrs 4–5 · flat yrs 6–10"],
                 ["Base shares", `${Math.round(model.sharesOut * 1000)}mm diluted`],
-                ["Terminal shares (2035)", `${Math.round(model.sharesSchedule[9] * 1000)}mm diluted`],
+                ["Shares in 2035", `${Math.round(model.sharesSchedule[9] * 1000)}mm diluted`],
                 ["Net cash (FY2025E)", fB(model.netCash)],
                 ["Book equity (FY2025 actual)", fB(model.baseBookEquity) + " — Q4 2025 balance sheet"],
                 ["2035E cash balance", fB(M.rows[9].cashBalance)],
@@ -492,10 +419,9 @@ export default function LemonadeModelShell({
               color: "var(--purple)",
               rows: [
                 ["Default WACC", fPct(model.waccDefault)],
-                ["Default terminal growth", fPct(model.termGrowth)],
-                ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
+                ["Default exit P/E", `${model.exitPE}× on 2035 net income, investment income included`],
+                ["Cash", "Not added at the exit: its income is already in the earnings the P/E applies to"],
                 ["Current price reference", `$${model.currentPrice}/share`],
-                ["GC obligation deduction", model.gcObligationB > 0 ? fB(model.gcObligationB) : "Not set (0)"],
                 ["Scenario", "Single scenario — bear/bull alternatives to be added"],
                 ["Model last updated", model.lastUpdated],
               ],
@@ -516,11 +442,7 @@ export default function LemonadeModelShell({
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · All figures in USD ·
-        IFP-driven insurance DCF · Full P&amp;L: NEP − Loss&amp;LAE − GC Commission − OpEx + Inv Income = EBIT ·
-        {model.gcObligationB > 0
-          ? ` GC obligation ${fB(model.gcObligationB)} deducted from equity ·`
-          : " GC balance-sheet obligation not yet set ·"
-        }{" "}
+        IFP-driven insurance model · Full P&amp;L: NEP − Loss&amp;LAE − GC Commission − OpEx + Inv Income = EBIT ·
         Single scenario · Updated {model.lastUpdated}
       </div>
     </div>

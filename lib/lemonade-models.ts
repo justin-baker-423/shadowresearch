@@ -14,12 +14,14 @@
 //    · Dilution schedule: +1.5 %/yr yrs 1–3, +0.5 % yrs 4–5, flat yrs 6–10
 //
 //  All schedules are pre-computed from Lemonade_DCF_Model.xlsx.
-//  The engine discounts stored FCFs at the user's chosen WACC and
-//  derives terminal value from the final year FCF.  The GC quasi-debt
-//  obligation (gcObligationB) is subtracted from equity in the bridge.
+//  The value is a 25× exit P/E on 2035 net income (Justin, Dec 26, 2026;
+//  replaces 3% terminal growth). Net income includes investment income
+//  on cash and float, so cash is not added again.
 //
 //  All monetary values in $B for consistency with the rest of the site.
 // ─────────────────────────────────────────────────────────────────
+
+import { STANDARD_EXIT_PE } from "./exit-value"
 
 export interface LemonadeModelConfig {
   slug:        string
@@ -43,21 +45,13 @@ export interface LemonadeModelConfig {
 
   // ── DCF assumptions ───────────────────────────────────────────
   taxRate:          number
-  termGrowth:       number   // default terminal IFP / FCF growth rate
+  exitPE:           number   // P/E in 2035, on net income
   waccDefault:      number
 
   // ── Loss ratio slider ─────────────────────────────────────────
   lossRatioDefault:  number  // starting gross loss ratio (e.g. 0.68)
   lossRatioStepDown: number  // annual improvement in loss ratio (e.g. 0.005 = 0.5pp/yr)
   daAddback:         number  // D&A add-back to convert NOPAT → FCF ($B, e.g. 0.010)
-
-  // ── General Catalyst quasi-debt obligation ────────────────────
-  // PV of GC obligations not already captured in the EBIT schedules
-  // (e.g. committed facility balance, profit-share buyout, termination fee).
-  // The GC synthetic commissions are already in ebitSchedule; this field
-  // captures any additional balance-sheet liability to be deducted from equity.
-  // Set to 0 until verified against current Lemonade filings.
-  gcObligationB: number
 
   // ── Pre-computed P&L schedules (10 values, FY2026–FY2035, $B) ─
   ifpSchedule:              number[]  // In-Force Premium
@@ -91,7 +85,7 @@ export const LEMONADE_MODELS: LemonadeModelConfig[] = [
     exchange:    "NYSE",
     name:        "Lemonade, Inc.",
     sector:      "InsureTech",
-    description: "IFP growth · cession step-down · loss ratio improvement · path to underwriting profitability",
+    description: "IFP growth · cession step-down · loss ratio improvement · path to underwriting profitability · 25× exit P/E",
     lastUpdated: "March 2026",
     engine:      "lemonade-ifp",
 
@@ -103,18 +97,12 @@ export const LEMONADE_MODELS: LemonadeModelConfig[] = [
     netCash:     1.050,       // $1,050 mm = $1.05 B net cash at FY2025
 
     taxRate:           0.25,
-    termGrowth:        0.030,  // terminal IFP / FCF growth rate
+    exitPE:            STANDARD_EXIT_PE,
     waccDefault:       0.10,
 
     lossRatioDefault:  0.680,  // 68.0% starting gross loss ratio (FY2026)
     lossRatioStepDown: 0.005,  // 0.5pp/yr improvement over 10 years
     daAddback:         0.010,  // ~$10mm D&A add-back (software intangibles)
-
-    // General Catalyst quasi-debt: set from current Lemonade filings.
-    // GC synthetic commissions are already reflected in ebitSchedule below;
-    // this field captures any additional balance-sheet obligation (e.g.
-    // committed facility balance, profit-participation buyout, etc.).
-    gcObligationB: 0.000,
 
     // ── P&L schedules sourced from Lemonade_DCF_Model.xlsx ───────
     //                                2026      2027      2028      2029      2030

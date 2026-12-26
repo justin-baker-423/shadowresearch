@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  anthropic-models.ts  —  Compute-driven "underlying economics" DCF
+//  anthropic-models.ts  —  Compute-driven "underlying economics" model
 //  for Anthropic, PBC (ANT). Built from the Stock Analysis project's
 //  ANT.md (IPO-week analysis, Nov 2026) and the final prospectus
 //  (424B4, filed Nov 19, 2026).
@@ -42,13 +42,18 @@
 //  caps 2036 at ~$1T. Revenue capacity is not modeled as constrained
 //  below ~$500B (his second guardrail).
 //
-//  ── Scenarios = ANT.md §10 valuation cases (net-margin version) ───
-//  (values at 10% WACC: before channel fees → after the 14%→5% schedule)
+//  ── Valuation: 25× exit P/E (Justin, Dec 26, 2026) ────────────────
+//  Replaces 3% terminal growth. Price at the exit = (25 × that year's
+//  net income + net cash) ÷ shares; net cash = today's balance plus the
+//  net income of every year modeled, counted once.
+//
+//  ── Scenarios (ANT.md §10, net-margin version) ────────────────────
 //    Bear (A): breakeven 2027–35 (training absorbs everything), 30% net
-//              margin in 2036, then 3% growth forever.  $113 → ≈ $91
-//    Base (B): 30% net margin every year 2027–36, then 3%. $147 → ≈ $124
-//    Bull (C): 30% net margin every year, +15%/yr revenue in 2037–46,
-//              then 3% from 2047 (Justin's 20-yr case). $281 → ≈ $241
+//              margin in 2036. Exit in 2036.
+//    Base (B): 30% net margin every year 2027–36. Exit in 2036.
+//    Bull (C): base, then +15%/yr revenue in 2037–46 (Justin's 20-yr
+//              case). Held 20 years, exit in 2046. Valued in 2036 at the
+//              same 25×, bull and base would be identical.
 //
 //  ── Balance sheet & shares (424B4) ────────────────────────────────
 //    9/30/26 cash + ST investments ........ $131.9B
@@ -68,13 +73,15 @@
 //  excluded — its dilution already sits in the 18.14B share count.
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
+
 export type AnthropicScenario = "bear" | "base" | "bull"
 
 export interface AnthropicScenarioAssumptions {
   label:           string   // short case name (ANT.md §10 letter)
   breakevenUntil:  number   // last year run at breakeven (0 = never) — margin target applies after
   extGrowth:       number   // revenue growth in the extension stage (decimal)
-  extYears:        number   // years of extension growth after 2036 before the terminal (0 = none)
+  extYears:        number   // years of extension growth after 2036, before the exit (0 = exit in 2036)
 }
 
 export interface AnthropicModelConfig {
@@ -110,7 +117,7 @@ export interface AnthropicModelConfig {
   // ── balance sheet & valuation ─────────────────────────────────
   netDebt:      number     // $B, negative = net cash
   sharesOut:    number     // billions, fully diluted
-  termGrowth:   number
+  exitPE:       number     // P/E in the last year modeled
   waccDefault:  number
   hurdle:       number     // Justin's required return
   currentPrice: number     // $ fallback — replaced by live quote at runtime
@@ -125,7 +132,7 @@ const ANTHROPIC_MODEL: AnthropicModelConfig = {
   exchange:    "NASDAQ",
   name:        "Anthropic, PBC",
   sector:      "Frontier AI / Foundation Models",
-  description: "Compute-driven \"underlying economics\" DCF · $150B (2027) → $1T (2036) revenue · training is the plug: ~70% of revenue at breakeven vs ~32% at a 30% underlying net margin · cloud channel fees (14% of revenue → 5% by 2036) come out of margin · $232B net cash · 18.14B fully diluted shares",
+  description: "Compute-driven \"underlying economics\" model · $150B (2027) → $1T (2036) revenue · training is the plug: ~70% of revenue at breakeven vs ~32% at a 30% underlying net margin · cloud channel fees (14% of revenue → 5% by 2036) come out of margin · $232B net cash · 18.14B fully diluted shares · 25× exit P/E",
   lastUpdated: "December 2026",
 
   baseYear:     2026,
@@ -143,7 +150,7 @@ const ANTHROPIC_MODEL: AnthropicModelConfig = {
 
   netDebt:      -232,      // post-IPO net cash
   sharesOut:    18.14,
-  termGrowth:   0.03,
+  exitPE:       STANDARD_EXIT_PE,
   waccDefault:  0.10,
   hurdle:       0.20,
   currentPrice: 88.91,     // Nov 20, 2026 close
@@ -153,7 +160,7 @@ const ANTHROPIC_MODEL: AnthropicModelConfig = {
   scenarios: {
     bear: { label: "A · Breakeven → 30% in 2036", breakevenUntil: 2035, extGrowth: 0,    extYears: 0  },
     base: { label: "B · 30% margin every year",   breakevenUntil: 0,    extGrowth: 0,    extYears: 0  },
-    bull: { label: "C · 30% + 15% growth decade", breakevenUntil: 0,    extGrowth: 0.15, extYears: 10 },
+    bull: { label: "C · 30% + 15% growth decade, exit 2046", breakevenUntil: 0,    extGrowth: 0.15, extYears: 10 },
   },
 }
 

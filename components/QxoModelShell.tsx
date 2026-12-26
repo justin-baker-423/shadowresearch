@@ -1,7 +1,8 @@
 "use client"
 import { useState, useMemo } from "react"
 import type { QxoModelConfig, QxoScenario } from "@/lib/qxo-models"
-import { runQxoDCF, buildQxoSensitivity } from "@/lib/qxo-engine"
+import { runQxoDCF } from "@/lib/qxo-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 // ── Formatters ───────────────────────────────────────────────────
 function f1(n: number)   { return n.toFixed(1) }
@@ -25,27 +26,18 @@ export default function QxoModelShell({
 }) {
   const [sc,      setSc]      = useState<QxoScenario>("base")
   const [wacc,    setWacc]    = useState(model.waccDefault)
-  const [termG,   setTermG]   = useState(model.termGrowth)
+  const [exitPE,   setExitPE]   = useState(model.exitPE)
   const [sharesM, setSharesM] = useState(Math.round(model.sharesOut * 1000))
   const [maRate,  setMaRate]  = useState(1.0)
   const [tab,     setTab]     = useState<"model" | "sensitivity" | "assumptions">("model")
 
   const sharesB = sharesM / 1000
 
-  const M    = useMemo(() => runQxoDCF(model, sc, wacc, termG, sharesB, maRate),    [model, sc, wacc, termG, sharesB, maRate])
-  const SENS = useMemo(() => buildQxoSensitivity(model, sc, sharesB, maRate),        [model, sc, sharesB, maRate])
+  const M    = useMemo(() => runQxoDCF(model, sc, wacc, exitPE, sharesB, maRate),    [model, sc, wacc, exitPE, sharesB, maRate])
 
   const scC    = SC_COLORS[sc]
   const upCol  = M.updown > 0 ? "var(--green)" : "var(--red)"
   const accent = model.accentColor
-
-  function sensColor(val: number) {
-    const ratio = val / model.currentPrice
-    if (ratio >= 1.3) return "sens-cell-green"
-    if (ratio >= 1.0) return "sens-cell-accent"
-    if (ratio >= 0.7) return "sens-cell-amber"
-    return "sens-cell-red"
-  }
 
   // ── KPI strip ─────────────────────────────────────────────────
   const lastRow = M.rows[9]
@@ -59,21 +51,10 @@ export default function QxoModelShell({
     {
       label: "10-yr Implied CAGR",
       value: `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,
-      sub:   `from $${model.currentPrice} today · WACC-accreted`,
+      sub:   `from $${model.currentPrice} today`,
       color: upCol,
     },
-    {
-      label: "Enterprise Value",
-      value: fB(M.ev),
-      sub:   `PV FCFs ${fB(M.sumPvFcf)} · PV TV ${fB(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   `${f1(M.gordon)}× Gordon multiple`,
-      color: "var(--amber)",
-    },
+    ...exitKpis(M.exit, M.rows[9].year),
     {
       label: `${lastRow.year}E Revenue`,
       value: fB(lastRow.rev),
@@ -148,18 +129,7 @@ export default function QxoModelShell({
           </div>
         </div>
 
-        {/* terminal growth */}
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={2} max={4} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: scC.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>2%</span><span>4%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scC.color} />
 
         {/* diluted shares */}
         <div className="control-group">
@@ -234,7 +204,7 @@ export default function QxoModelShell({
                   <th>ΔWC</th>
                   {maRate > 0 && <th style={{ color: "var(--purple)" }}>M&A Spend</th>}
                   <th>{maRate > 0 ? "Distr. UFCF" : "UFCF"}</th>
-                  <th>PV of FCF</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -260,47 +230,17 @@ export default function QxoModelShell({
                         </td>
                       )}
                       <td style={{ fontWeight: 600 }}>{fB(r.ufcf)}</td>
-                      <td style={{ color: "var(--accent)" }}>{fB(r.pvFcf)}</td>
+                      <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={7} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={7} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>
-                    Enterprise Value
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {[
-              ["Enterprise Value",               fB(M.ev),                                                         "var(--text-1)"],
-              ["(−) Net Debt (at TopBuild close)", `$${f1(model.netDebt)}B`,                                       "var(--red)"   ],
-              ["Equity Value",                   fB(M.equity),                                                     "var(--accent)"],
-              ["÷ Diluted Shares",               `${sharesM.toLocaleString()}M (${f2(sharesB)}B)`,                "var(--text-2)"],
-              ["Intrinsic Value / Share",         fShare(M.perShare),                                              scC.color      ],
-              ["Current price reference",         `$${model.currentPrice}`,                                        "var(--text-3)"],
-              ["Implied upside / (downside)",     `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,                  upCol          ],
-              ["10-yr implied CAGR",              `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,  upCol          ],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col as string }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scC.color}
+            note="Earnings are NOPAT, so net debt is counted separately. FCF pays it down each year, and cash is added in year 10 where it turns positive." />
 
           {/* phase legend */}
           <div className="phase-legend">
@@ -310,7 +250,7 @@ export default function QxoModelShell({
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              {2027 + model.yrsExpansion}–2035: Stable margin phase · terminal approach
+              {2027 + model.yrsExpansion}–2035: Stable margin phase
             </div>
           </div>
         </div>
@@ -319,82 +259,16 @@ export default function QxoModelShell({
       {/* ── SENSITIVITY TAB ────────────────────────────────────── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / Share ($) — {sc.charAt(0).toUpperCase() + sc.slice(1)} Case
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = Terminal Growth Rate · Columns = WACC · Diluted shares {sharesM.toLocaleString()}M · Highlighted = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>TGR ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th
-                      key={w}
-                      style={{
-                        color:      Math.abs(w - wacc) < 0.001 ? scC.color : "var(--text-3)",
-                        fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400,
-                      }}
-                    >
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.tgrs.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td
-                      style={{
-                        color:      Math.abs(tg - termG) < 0.001 ? scC.color : "var(--text-2)",
-                        fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400,
-                      }}
-                    >
-                      {fPct(tg)}
-                    </td>
-                    {SENS.waccs.map((w, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(tg - termG) < 0.001
-                      const cls = sensColor(val)
-                      return (
-                        <td
-                          key={w}
-                          className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scC.color, color: scC.color } : {}}
-                        >
-                          ${Math.round(val)}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc}
+            run={(s, pe) => runQxoDCF(model, s, wacc, pe, sharesB, maRate).exit} />
 
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} TGR / {sharesM.toLocaleString()}M shares
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E / {sharesM.toLocaleString()}M shares
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as QxoScenario[]).map(s => {
-              const m2 = runQxoDCF(model, s, model.waccDefault, model.termGrowth, sharesB)
+              const m2 = runQxoDCF(model, s, model.waccDefault, model.exitPE, sharesB)
               const mt = SC_COLORS[s]
               const cfg = model.scenarios[s]
               return (
@@ -410,7 +284,7 @@ export default function QxoModelShell({
                   <div className="sc-card-stat">Margin exp: +{cfg.totalExpBps} bps</div>
                   <div className="sc-card-stat">2035E Rev: {fB(m2.rows[9].rev)}</div>
                   <div className="sc-card-stat">2035E UFCF: {fB(m2.rows[9].ufcf)}</div>
-                  <div className="sc-card-stat">EV: {fB(m2.ev)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                 </div>
               )
             })}
@@ -442,7 +316,7 @@ export default function QxoModelShell({
                 ["Bear rev growth",       fPct(model.scenarios.bear.revGrowth) + "/yr — housing downturn scenario"],
                 ["Base rev growth",       fPct(model.scenarios.base.revGrowth) + "/yr — per QXO mid-single digit guidance"],
                 ["Bull rev growth",       fPct(model.scenarios.bull.revGrowth) + "/yr — housing recovery + M&A tuck-ins"],
-                ["Horizon",              "10-year explicit (2027–2035); terminal value after Year 10"],
+                ["Horizon",              "10-year explicit; year-10 earnings valued at the exit P/E"],
                 ["Acquisition growth",   "No additional acquisitions assumed beyond Beacon, Kodiak, TopBuild"],
               ],
             },
@@ -467,7 +341,7 @@ export default function QxoModelShell({
                 ["Default diluted shares",        `${Math.round(model.sharesOut * 1000).toLocaleString()}M (all preferred converted)`],
                 ["Preferred cash burden",         "~$173M/yr ($30.7M Series B + $142.5M Series C at 4.75%)"],
                 ["Shares slider range",           "1,400M–2,000M: captures TopBuild exchange ratio & Series C conversion uncertainty"],
-                ["Default WACC / TGR",            `${fPct(model.waccDefault)} / ${fPct(model.termGrowth)}`],
+                ["Default WACC / exit P/E",       `${fPct(model.waccDefault)} / ${model.exitPE}×`],
               ],
             },
           ].map(sec => (

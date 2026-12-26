@@ -7,14 +7,10 @@
 //    • 45% gross margin
 //    • 25% operating margin
 //  with a dividend ($5.81/share today) that grows in line with EPS,
-//  3% terminal growth and a 10% WACC.
+//  a 25× exit P/E and a 10% WACC.
 //
-//  Valuation mechanics (mirrors the Home Depot engine):
-//    NOPAT = EBIT × (1 − tax)               [unlevered cash flow ≈ FCF]
-//    EV    = Σ PV(NOPAT) + PV(terminal)
-//    Equity = EV − net debt                 [bridge handles leverage]
-//  while a parallel LEVERED line (EBIT − net interest, taxed) drives the
-//  EPS shown in the table, so the EPS-linked dividend reads realistically.
+//  Valuation: dividends plus year-10 net income at the exit P/E. Net
+//  income is after interest, so debt is not subtracted again.
 //  Gross margin is a display line — value is driven off operating margin.
 //
 //  ── Baselines, from the FY2025 10-K (year ended Dec 31, 2025) ──────
@@ -40,6 +36,7 @@
 //  The tax rate is likewise normalized to 15%.
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 export type HersheyScenario = "bear" | "base" | "bull"
 
 export interface HersheyScenarioAssumptions {
@@ -67,7 +64,7 @@ export interface HersheyModelConfig {
 
   // ── valuation ─────────────────────────────────────────────────
   taxRate:     number    // normalized effective tax rate
-  termGrowth:  number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   waccDefault: number
   currentPrice: number   // $ fallback — replaced by live quote at runtime
 
@@ -81,7 +78,7 @@ const HERSHEY_MODEL: HersheyModelConfig = {
   exchange:    "NYSE",
   name:        "The Hershey Company",
   sector:      "Consumer Staples",
-  description: "Simple three-driver earnings DCF · 4% revenue · 45% gross / 25% operating margin · dividend grows with EPS · 3% terminal · 10% WACC",
+  description: "Simple three-driver earnings DCF · 4% revenue · 45% gross / 25% operating margin · dividend grows with EPS · 25× exit P/E · 10% WACC",
   lastUpdated: "June 2026",
 
   baseYear:     2025,
@@ -92,7 +89,7 @@ const HERSHEY_MODEL: HersheyModelConfig = {
   dps0:         5.81,
 
   taxRate:      0.15,
-  termGrowth:   0.03,
+  exitPE:       STANDARD_EXIT_PE,
   waccDefault:  0.10,
   currentPrice: 190.00,
 

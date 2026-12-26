@@ -10,6 +10,7 @@
 //  Scenarios differ only in annual revenue growth and total margin expansion.
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 export type QxoScenario = "bear" | "base" | "bull"
 
 export interface QxoScenarioConfig {
@@ -42,7 +43,7 @@ export interface QxoModelConfig {
   maMultiple:   number   // acquisition price multiple (11x EBITDA per user assumption)
 
   waccDefault:  number
-  termGrowth:   number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   accentColor:  string
 
   scenarios: Record<QxoScenario, QxoScenarioConfig>
@@ -72,7 +73,7 @@ const QXO: QxoModelConfig = {
   maMultiple:    11,      // 11x EBITDA acquisition price (per user assumption)
 
   waccDefault:   0.10,
-  termGrowth:    0.030,
+  exitPE:       STANDARD_EXIT_PE,
   accentColor:   "#1a5276",
 
   scenarios: {

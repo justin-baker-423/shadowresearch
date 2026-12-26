@@ -4,8 +4,8 @@ import type { HDModelConfig, Scenario } from "@/lib/hd-models"
 import {
   runHDDCF,
   buildHDSensRevMargin,
-  buildHDSensWaccTg,
 } from "@/lib/hd-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<Scenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -30,7 +30,7 @@ export default function HDModelShell({
   const [revGrowth, setRevGrowth] = useState(model.scenarios.base.revGrowth)
   const [opMargin,  setOpMargin]  = useState(model.scenarios.base.opMargin)
   const [wacc,      setWacc]      = useState(model.waccDefault)
-  const [termG,     setTermG]     = useState(model.termGrowth)
+  const [exitPE,     setExitPE]     = useState(model.exitPE)
   const [tab, setTab] = useState<"model" | "capital" | "sensitivity" | "assumptions">("model")
 
   function handleScenario(s: Scenario) {
@@ -39,9 +39,8 @@ export default function HDModelShell({
     setOpMargin(model.scenarios[s].opMargin)
   }
 
-  const M       = useMemo(() => runHDDCF(model, revGrowth, opMargin, wacc, termG), [model, revGrowth, opMargin, wacc, termG])
-  const SENS_RM = useMemo(() => buildHDSensRevMargin(model, wacc, termG),          [model, wacc, termG])
-  const SENS_WT = useMemo(() => buildHDSensWaccTg(model, revGrowth, opMargin),     [model, revGrowth, opMargin])
+  const M       = useMemo(() => runHDDCF(model, revGrowth, opMargin, wacc, exitPE), [model, revGrowth, opMargin, wacc, exitPE])
+  const SENS_RM = useMemo(() => buildHDSensRevMargin(model, wacc, exitPE),          [model, wacc, exitPE])
 
   const accent   = model.accentColor
   const scColors = SC_COLORS[sc]
@@ -73,8 +72,6 @@ export default function HDModelShell({
   }
   const rmRevIdx  = closestIdx(SENS_RM.revGrowths, revGrowth)
   const rmOpmIdx  = closestIdx(SENS_RM.opMargins,  opMargin)
-  const wtWaccIdx = closestIdx(SENS_WT.waccs,  wacc)
-  const wtTgIdx   = closestIdx(SENS_WT.tgrows, termG)
 
   const kpis = [
     {
@@ -86,20 +83,15 @@ export default function HDModelShell({
     {
       label: "10-Yr Implied CAGR",
       value: `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,
-      sub:   `fair value accreted at ${fPct(wacc)} WACC from $${model.currentPrice}`,
+      sub:   `from $${model.currentPrice} today · dividends included`,
       color: upCol,
     },
+    exitKpis(M.exit, M.rows[9].year)[0],
     {
       label: "Fwd Dividend Yield",
       value: fPct(fwdDivYield),
-      sub:   `FY2026E DPS $${f2(M.rows[0].dps)} · payout ${fPct(M.rows[0].dps / M.rows[0].eps)}`,
+      sub:   `FY2026E DPS $${f2(M.rows[0].dps)} · already in the CAGR`,
       color: accent,
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   `PV(UFCF) ${fB(M.sumPvFcf)} · PV(TV) ${fB(M.pvTv)} · ${f1(M.gordon)}× Gordon`,
-      color: "var(--amber)",
     },
     {
       label: "2035E UFCF",
@@ -143,9 +135,9 @@ export default function HDModelShell({
           )}
         </div>
         <div className="model-subline">
-          UFCF engine (NOPAT + D&amp;A − Capex) · Equity = EV − $49.9B net debt ·
+          UFCF engine (NOPAT + D&amp;A − Capex) · Value/share = dividends + year-10 EPS × exit P/E, discounted at WACC ·
           Dividends grow with EPS · Buybacks resume when ND/EBITDA &lt; {model.buybackTrigger}× ·
-          WACC {fPct(wacc)} · Terminal g {fPct(termG)} · Rev growth {fPct(revGrowth)} · Adj op margin {fPct(opMargin)}
+          WACC {fPct(wacc)} · Exit P/E {exitPE}× · Rev growth {fPct(revGrowth)} · Adj op margin {fPct(opMargin)}
         </div>
       </div>
 
@@ -206,18 +198,7 @@ export default function HDModelShell({
           </div>
         </div>
 
-        {/* Terminal growth */}
-        <div className="control-group">
-          <div className="section-label">Terminal g: {fPct(termG)}</div>
-          <input
-            type="range" min={1} max={4} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 160, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 160 }}>
-            <span>1%</span><span>4%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         {/* View tabs */}
         <div className="control-group">
@@ -265,7 +246,7 @@ export default function HDModelShell({
                   <th>D&amp;A</th>
                   <th>Capex</th>
                   <th>UFCF</th>
-                  <th>PV(UFCF)</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -279,53 +260,16 @@ export default function HDModelShell({
                     <td style={{ color: "var(--text-3)" }}>{fB(r.dna)}</td>
                     <td style={{ color: "var(--amber)" }}>({fB(r.capex)})</td>
                     <td style={{ fontWeight: 600, color: scColors.color }}>{fB(r.ufcf)}</td>
-                    <td style={{ color: "var(--accent)" }}>{fB(r.pvFcf)}</td>
+                    <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={8} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon on FY2035E UFCF
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr>
-                  <td colSpan={8} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>
-                    Σ PV(UFCF)
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.sumPvFcf)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={8} style={{ color: "var(--accent)", fontWeight: 700, textAlign: "left" }}>
-                    Enterprise Value
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* Equity bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {[
-              ["Enterprise Value",                  fB(M.ev),                                         "var(--text-1)"],
-              ["(−) Net Debt (FY2025A)",             `($${model.netDebt}B)`,                           "var(--red)"   ],
-              ["  · Total debt ~$51.3B − cash $1.4B",  "—",                                           "var(--text-3)"],
-              ["Equity Value",                       fB(M.equity),                                     "var(--accent)"],
-              ["÷ Diluted shares (FY2025A)",         `${Math.round(model.sharesOut * 1000)}M`,         "var(--text-2)"],
-              ["Intrinsic Value / Share",            fShare(M.perShare),                               scColors.color ],
-              ["Current price reference",            `$${model.currentPrice}`,                         "var(--text-3)"],
-              ["Implied upside / (downside)",        `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,    upCol          ],
-              ["10-yr Implied CAGR",                 `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note="Earnings are after interest, so debt is not subtracted again. Cash pays dividends, then debt, then buybacks at the exit P/E." />
 
           <div className="phase-legend">
             <div className="phase-item">
@@ -338,7 +282,7 @@ export default function HDModelShell({
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              FY2032–2035: Terminal approach · full synergies · steady-state compounder
+              FY2032–2035: full synergies · steady-state compounder
             </div>
           </div>
         </div>
@@ -357,7 +301,7 @@ export default function HDModelShell({
             <span style={{ color: "var(--text-2)" }}>② Debt paydown</span>
             <span style={{ color: "var(--text-3)" }}> (while net debt/EBITDA &gt; {model.buybackTrigger}×) → </span>
             <span style={{ color: "var(--text-2)" }}>③ Buybacks</span>
-            <span style={{ color: "var(--text-3)" }}> (residual FCF at ~{model.buybackPE}× P/E when leverage is comfortable)</span>
+            <span style={{ color: "var(--text-3)" }}> (residual FCF at {exitPE}× P/E when leverage is comfortable)</span>
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
             HD has paid dividends for 156 consecutive quarters · 10-yr dividend CAGR ~17% (FY2015→FY2026) ·
@@ -459,7 +403,7 @@ export default function HDModelShell({
         <div>
           {/* Primary: Rev Growth × Op Margin */}
           <div className="section-label">
-            Intrinsic Value / Share ($) — Revenue Growth × Adj Op Margin · WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+            Intrinsic Value / Share ($) — Revenue Growth × Adj Op Margin · WACC {fPct(wacc)} · Exit P/E {exitPE}×
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
             Rows = adj operating margin · Columns = uniform annual revenue growth · Highlighted = current sliders
@@ -527,69 +471,16 @@ export default function HDModelShell({
             ))}
           </div>
 
-          {/* Secondary: WACC × Terminal Growth */}
-          <div className="section-label" style={{ marginTop: 28 }}>
-            Intrinsic Value / Share ($) — WACC × Terminal Growth · Rev Growth {fPct(revGrowth)} · Margin {fPct(opMargin)}
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = terminal growth rate · Columns = WACC · Highlighted = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS_WT.waccs.map((w, ci) => (
-                    <th
-                      key={w}
-                      style={{
-                        color:      ci === wtWaccIdx ? scColors.color : "var(--text-3)",
-                        fontWeight: ci === wtWaccIdx ? 700 : 400,
-                      }}
-                    >
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS_WT.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td
-                      style={{
-                        color:      ri === wtTgIdx ? scColors.color : "var(--text-2)",
-                        fontWeight: ri === wtTgIdx ? 700 : 400,
-                      }}
-                    >
-                      {fPct(tg)}
-                    </td>
-                    {SENS_WT.waccs.map((w, ci) => {
-                      const val = SENS_WT.grid[ri][ci]
-                      const sel = ri === wtTgIdx && ci === wtWaccIdx
-                      const cls = sensColor(val)
-                      return (
-                        <td
-                          key={w}
-                          className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}
-                        >
-                          ${val}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc} marginTop={28}
+            run={(s, pe) => runHDDCF(model, model.scenarios[s].revGrowth, model.scenarios[s].opMargin, wacc, pe).exit} />
 
           {/* Scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            Scenario Comparison · {fPct(model.waccDefault)} WACC · {fPct(model.termGrowth)} Terminal Growth
+            Scenario Comparison · {fPct(model.waccDefault)} WACC · {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as Scenario[]).map(s => {
-              const m2  = runHDDCF(model, model.scenarios[s].revGrowth, model.scenarios[s].opMargin, model.waccDefault, model.termGrowth)
+              const m2  = runHDDCF(model, model.scenarios[s].revGrowth, model.scenarios[s].opMargin, model.waccDefault, model.exitPE)
               const mt  = SC_COLORS[s]
               const uc2 = m2.updown > 0 ? "var(--green)" : "var(--red)"
               return (
@@ -650,7 +541,7 @@ export default function HDModelShell({
               title: "FCF & Dividend Model",
               color: "var(--amber)",
               rows: [
-                ["UFCF formula",                 "NOPAT + D&A − Capex · pre-interest · for enterprise value"],
+                ["UFCF formula",                 "NOPAT + D&A − Capex · before interest"],
                 ["D&A rate",                     "~2.0% of revenue ($3.3B / $164.7B in FY2025)"],
                 ["Capex rate",                   "~2.5% of revenue · management guidance · net capex drag ~0.5%"],
                 ["FY2025A FCF",                  "$12.6B ($16.3B OCF − $3.7B capex) · post working capital changes"],
@@ -669,11 +560,10 @@ export default function HDModelShell({
                 ["Leverage ratio (FY2025A)",     "~2.1× net debt / EBITDA ($49.9B / $24.2B)"],
                 ["Interest rate assumed",        "~4.6% effective ($2.3B FY2026 guided interest / $49.9B)"],
                 ["Buyback resumption trigger",   `Net debt/EBITDA < ${model.buybackTrigger}× · current status: suspended post-SRS`],
-                ["Buyback assumed price",        `${model.buybackPE}× EPS · share count begins declining after trigger`],
-                ["Equity bridge",                "EV − $49.9B initial net debt ÷ 995M shares"],
+                ["Buyback assumed price",        `Exit P/E × EPS · share count begins declining after trigger`],
+                ["Equity bridge",                "Net income is already after interest, so net debt is not subtracted again"],
                 ["WACC default",                 fPct(model.waccDefault) + " · investment grade, significant leverage"],
-                ["Terminal growth default",      fPct(model.termGrowth) + " · home improvement sector · ~GDP"],
-                ["Gordon multiple (defaults)",   f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "× on FY2035E UFCF"],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
                 ["SRS/GMS context",              "$18.25B SRS (June 2024) + $5.4B GMS (Sep 2025) · largest acquisitions in HD history"],
                 ["Model last updated",           model.lastUpdated],
               ],
@@ -694,7 +584,7 @@ export default function HDModelShell({
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · All figures in USD ·
-        UFCF engine (NOPAT + D&amp;A − Capex) · Equity = EV − $49.9B net debt ·
+        UFCF engine (NOPAT + D&amp;A − Capex) · Value/share = dividends + year-10 EPS × exit P/E, discounted at WACC ·
         Dividends grow with EPS · Buybacks resume when ND/EBITDA &lt; {model.buybackTrigger}× ·
         Revenue growth and operating margin are uniform across the 10-year projection period ·
         FY2025A actuals sourced from SEC filings · Updated {model.lastUpdated}

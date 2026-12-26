@@ -4,8 +4,8 @@ import type { FicoModelConfig, FicoScenario } from "@/lib/fico-models"
 import {
   runFicoSotp,
   buildFicoSensScoresSoftware,
-  buildFicoSensWaccTg,
 } from "@/lib/fico-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<FicoScenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -32,7 +32,7 @@ export default function FicoModelShell({
   const [softwareGrowth,      setSoftwareGrowth]      = useState(model.scenarios.base.softwareGrowth)
   const [softwareMarginTarget, setSoftwareMarginTarget] = useState(model.scenarios.base.softwareMarginTarget)
   const [wacc,                setWacc]                = useState(model.waccDefault)
-  const [termG,               setTermG]               = useState(model.termGrowth)
+  const [exitPE,               setExitPE]               = useState(model.exitPE)
   const [tab,                 setTab]                 = useState<"sotp" | "model" | "buybacks" | "sensitivity" | "assumptions">("sotp")
 
   function handleScenario(s: FicoScenario) {
@@ -43,24 +43,21 @@ export default function FicoModelShell({
   }
 
   const M = useMemo(
-    () => runFicoSotp(model, scoresPriceGrowth, scoresVolumeGrowth, softwareGrowth, softwareMarginTarget, wacc, termG),
-    [model, scoresPriceGrowth, scoresVolumeGrowth, softwareGrowth, softwareMarginTarget, wacc, termG],
+    () => runFicoSotp(model, scoresPriceGrowth, scoresVolumeGrowth, softwareGrowth, softwareMarginTarget, wacc, exitPE),
+    [model, scoresPriceGrowth, scoresVolumeGrowth, softwareGrowth, softwareMarginTarget, wacc, exitPE],
   )
 
   const SENS_SS = useMemo(
-    () => buildFicoSensScoresSoftware(model, scoresVolumeGrowth, softwareMarginTarget, wacc, termG),
-    [model, scoresVolumeGrowth, softwareMarginTarget, wacc, termG],
-  )
-  const SENS_WT = useMemo(
-    () => buildFicoSensWaccTg(model, scoresPriceGrowth, scoresVolumeGrowth, softwareGrowth, softwareMarginTarget),
-    [model, scoresPriceGrowth, scoresVolumeGrowth, softwareGrowth, softwareMarginTarget],
+    () => buildFicoSensScoresSoftware(model, scoresVolumeGrowth, softwareMarginTarget, wacc, exitPE),
+    [model, scoresVolumeGrowth, softwareMarginTarget, wacc, exitPE],
   )
 
   const accent   = model.accentColor
   const scColors = SC_COLORS[sc]
   const upCol    = M.updown > 0 ? "var(--green)" : "var(--red)"
 
-  const sharesRetired10yr = M.rows[9].cumulRetired
+  const last              = M.rows[9]
+  const sharesRetired10yr = last.cumulRetired
   const sharesYear10      = M.rows[9].shares
 
   function sensColor(val: number) {
@@ -82,8 +79,6 @@ export default function FicoModelShell({
 
   const ssScoresIdx   = closestIdx(SENS_SS.rowLabels, scoresPriceGrowth)
   const ssSoftwareIdx = closestIdx(SENS_SS.colLabels, softwareGrowth)
-  const wtWaccIdx     = closestIdx(SENS_WT.colLabels, wacc)
-  const wtTgIdx       = closestIdx(SENS_WT.rowLabels, termG)
 
   const kpis = [
     {
@@ -95,9 +90,10 @@ export default function FicoModelShell({
     {
       label: "10-Yr Implied CAGR",
       value: `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,
-      sub:   `fair value accreted at ${fPct(wacc)} WACC from $${model.currentPrice.toLocaleString()}`,
+      sub:   `from $${model.currentPrice.toLocaleString()} today`,
       color: upCol,
     },
+    exitKpis(M.exit, M.rows[9].year)[0],
     {
       label: "Baked-In Scores Growth",
       value: `${fPct(M.impliedScoresGrowth)} price CAGR`,
@@ -105,20 +101,14 @@ export default function FicoModelShell({
       color: M.impliedScoresGrowth > scoresPriceGrowth ? "var(--red)" : "var(--green)",
     },
     {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   `Σ PV(FCF) ${fB(M.sumPvFcf)} · PV(TV) ${fB(M.pvTv)} · ${f1(M.gordon)}× Gordon`,
-      color: "var(--amber)",
-    },
-    {
-      label: "Scores EV (standalone)",
-      value: fB(M.scoresEv),
+      label: "Scores Value, 2035E",
+      value: fB(M.scoresExitValue),
       sub:   `${fPct(scoresPriceGrowth)} price · ${fPct(scoresVolumeGrowth)} volume · fixed-cost base +${fPct(model.scoresFixedCostGrowth)}/yr`,
       color: accent,
     },
     {
-      label: "Software EV (standalone)",
-      value: fB(M.softwareEv),
+      label: "Software Value, 2035E",
+      value: fB(M.softwareExitValue),
       sub:   `${fPct(softwareGrowth)} ARR growth · margin ${fPct(model.softwareMarginStart)} → ${fPct(softwareMarginTarget)}`,
       color: "var(--green)",
     },
@@ -139,7 +129,7 @@ export default function FicoModelShell({
             {model.ticker}
           </div>
           <div className="model-header-label">
-            {model.name} · {model.exchange} · SOTP DCF Model
+            {model.name} · {model.exchange} · SOTP Exit P/E Model
           </div>
         </div>
         <div className="model-subline">
@@ -154,7 +144,7 @@ export default function FicoModelShell({
         <div className="model-subline">
           Two-segment SOTP · Scores: pricing moat + fixed-cost leverage → expanding margin ·
           Software: SaaS margin recovery · Net buybacks net of SBC ·
-          WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+          WACC {fPct(wacc)} · Exit P/E {exitPE}×
         </div>
       </div>
 
@@ -241,18 +231,7 @@ export default function FicoModelShell({
           </div>
         </div>
 
-        {/* Terminal Growth */}
-        <div className="control-group">
-          <div className="section-label">Terminal g: {fPct(termG)}</div>
-          <input
-            type="range" min={2} max={4} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 140, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 140 }}>
-            <span>2%</span><span>4%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         {/* View tabs */}
         <div className="control-group">
@@ -288,158 +267,33 @@ export default function FicoModelShell({
       {tab === "sotp" && (
         <div>
           <div className="section-label">
-            Sum-of-the-Parts Bridge · Scores + Software → Equity Value
+            Sum of the Parts in 2035 · Scores + Software − Corporate
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14, lineHeight: 1.6 }}>
-            Each segment is valued independently using its own post-tax operating income stream.
-            Corporate overhead, interest, and non-cash items are bridged separately to reach total integrated EV.
+            Each segment&apos;s year-10 post-tax operating income is valued at the exit P/E. Corporate overhead and interest are
+            taken off at the same multiple, so the parts add up to net income × exit P/E.
           </div>
 
           {/* SOTP bridge table */}
           <div className="bridge-card">
-            <div className="section-label">Enterprise Value Bridge</div>
-
-            {/* Scores segment */}
-            <div className="bridge-row">
-              <span className="bridge-label" style={{ color: accent }}>Scores Segment — Standalone EV</span>
-              <span className="bridge-value" style={{ color: accent, fontWeight: 700 }}>{fB(M.scoresEv)}</span>
-            </div>
-            <div className="bridge-row" style={{ paddingLeft: 16 }}>
-              <span className="bridge-label" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                Σ PV(Scores post-tax op income)
-              </span>
-              <span className="bridge-value" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                {fB(M.scoresSumPvPostTax)}
-              </span>
-            </div>
-            <div className="bridge-row" style={{ paddingLeft: 16 }}>
-              <span className="bridge-label" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                PV(Terminal value) · {f1(M.gordon)}× Gordon on FY2035E
-              </span>
-              <span className="bridge-value" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                {fB(M.scoresPvTv)}
-              </span>
-            </div>
-
-            <div style={{ borderTop: "1px solid var(--border)", margin: "8px 0" }} />
-
-            {/* Software segment */}
-            <div className="bridge-row">
-              <span className="bridge-label" style={{ color: "var(--green)" }}>Software Segment — Standalone EV</span>
-              <span className="bridge-value" style={{ color: "var(--green)", fontWeight: 700 }}>{fB(M.softwareEv)}</span>
-            </div>
-            <div className="bridge-row" style={{ paddingLeft: 16 }}>
-              <span className="bridge-label" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                Σ PV(Software post-tax op income)
-              </span>
-              <span className="bridge-value" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                {fB(M.softwareSumPvPostTax)}
-              </span>
-            </div>
-            <div className="bridge-row" style={{ paddingLeft: 16 }}>
-              <span className="bridge-label" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                PV(Terminal value) · {f1(M.gordon)}× Gordon on FY2035E
-              </span>
-              <span className="bridge-value" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                {fB(M.softwarePvTv)}
-              </span>
-            </div>
-
-            <div style={{ borderTop: "1px solid var(--border)", margin: "8px 0" }} />
-
-            {/* Corp bridge */}
-            <div className="bridge-row">
-              <span className="bridge-label" style={{ color: "var(--amber)" }}>
-                Corporate Items (drag)
-              </span>
-              <span className="bridge-value" style={{ color: "var(--amber)", fontWeight: 700 }}>
-                {M.corpBridge >= 0 ? "+" : ""}{fB(M.corpBridge)}
-              </span>
-            </div>
-            <div className="bridge-row" style={{ paddingLeft: 16 }}>
-              <span className="bridge-label" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                Reflects PV of: −CorpG&A −Interest +D&A +SBC −Capex (all post-tax, discounted)
-              </span>
-              <span className="bridge-value" style={{ color: "var(--text-3)", fontSize: 11 }}>
-                residual
-              </span>
-            </div>
-
-            <div style={{ borderTop: "1px solid var(--border)", margin: "8px 0" }} />
-
-            {/* Total EV */}
-            <div className="bridge-row">
-              <span className="bridge-label" style={{ color: "var(--text-1)", fontWeight: 700 }}>
-                Total Enterprise Value (Integrated FCF DCF)
-              </span>
-              <span className="bridge-value" style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>
-                {fB(M.ev)}
-              </span>
-            </div>
-
-            <div style={{ borderTop: "1px solid var(--border)", margin: "8px 0" }} />
-
-            {/* Equity bridge */}
-            <div className="bridge-row">
-              <span className="bridge-label">(−) Net Debt (Q2 FY2026)</span>
-              <span className="bridge-value" style={{ color: "var(--red)" }}>
-                ({fB(model.netDebt)}) · $3.64B debt − $272M cash
-              </span>
-            </div>
-            <div className="bridge-row">
-              <span className="bridge-label" style={{ fontWeight: 600 }}>Equity Value</span>
-              <span className="bridge-value" style={{ color: "var(--accent)", fontWeight: 600 }}>
-                {fB(M.equity)}
-              </span>
-            </div>
-            <div className="bridge-row">
-              <span className="bridge-label">(−) PV of cash spent on buybacks (all FCF, including the part that offsets SBC)</span>
-              <span className="bridge-value" style={{ color: "var(--red)" }}>({fB(M.holder.pvBuybacks)})</span>
-            </div>
-            <div className="bridge-row">
-              <span className="bridge-label">Equity left for remaining holders</span>
-              <span className="bridge-value" style={{ color: "var(--accent)" }}>{fB(M.holder.holderEquity)}</span>
-            </div>
-            <div className="bridge-row">
-              <span className="bridge-label">÷ Diluted shares (year 10, net of buybacks)</span>
-              <span className="bridge-value" style={{ color: "var(--text-2)" }}>
-                {fM(sharesYear10)} ({fM(model.sharesOut)} today − {fM(sharesRetired10yr)} net retired)
-              </span>
-            </div>
-
-            <div style={{ borderTop: "1px solid var(--border)", margin: "8px 0" }} />
-
-            <div className="bridge-row">
-              <span className="bridge-label" style={{ fontWeight: 700 }}>Intrinsic Value / Share</span>
-              <span className="bridge-value" style={{ color: upCol, fontWeight: 700, fontSize: 16 }}>
-                {fShare(M.perShare)}
-              </span>
-            </div>
-            <div className="bridge-row">
-              <span className="bridge-label">Current price reference</span>
-              <span className="bridge-value" style={{ color: "var(--text-3)" }}>
-                ${model.currentPrice.toLocaleString()}
-              </span>
-            </div>
-            <div className="bridge-row">
-              <span className="bridge-label">Implied upside / (downside)</span>
-              <span className="bridge-value" style={{ color: upCol, fontWeight: 600 }}>
-                {M.updown > 0 ? "+" : ""}{f1(M.updown)}%
-              </span>
-            </div>
-            <div className="bridge-row">
-              <span className="bridge-label">10-yr implied CAGR</span>
-              <span className="bridge-value" style={{ color: upCol }}>
-                {M.impliedCAGR > 0 ? "+" : ""}{f1(M.impliedCAGR * 100)}%
-              </span>
-            </div>
-            <div className="bridge-row">
-              <span className="bridge-label">Baked-in Scores pricing (reverse DCF)</span>
-              <span className="bridge-value" style={{ color: M.impliedScoresGrowth > scoresPriceGrowth ? "var(--red)" : "var(--green)" }}>
-                {fPct(M.impliedScoresGrowth)} annual CAGR
-              </span>
-            </div>
+            <div className="section-label">{last.year}E Value by Segment</div>
+            {[
+              [`Scores: ${fB(last.scoresPostTax)} post-tax × ${exitPE}`, fB(M.scoresExitValue), accent],
+              [`Software: ${fB(last.softwarePostTax)} post-tax × ${exitPE}`, fB(M.softwareExitValue), "var(--green)"],
+              [`Corporate overhead and interest: −${fB(-M.corpExitValue / exitPE)} post-tax × ${exitPE}`, `−${fB(-M.corpExitValue)}`, "var(--red)"],
+              [`Net income ${fB(last.netIncome)} × ${exitPE}`, fB(exitPE * last.netIncome), "var(--accent)"],
+              [`÷ Diluted shares in ${last.year} (${fM(model.sharesOut)} today − ${fM(sharesRetired10yr)} net retired)`, fM(sharesYear10), "var(--text-2)"],
+              [`${last.year}E price / share`, fPrice(M.exit.exitPrice), "var(--text-1)"],
+            ].map(([k, v, col]) => (
+              <div key={k} className="bridge-row">
+                <span className="bridge-label">{k}</span>
+                <span className="bridge-value" style={{ color: col }}>{v}</span>
+              </div>
+            ))}
           </div>
+
+          <ExitBridge exit={M.exit} year={last.year} wacc={wacc} currentPrice={model.currentPrice} color={upCol}
+            note={`Net income is after stock comp and interest, so neither is counted a second time. FCF less stock comp buys back shares at the exit P/E. Today's price implies Scores pricing growth of ${fPct(M.impliedScoresGrowth)} a year.`} />
 
           {/* Segment-level year-10 metrics */}
           <div className="section-label" style={{ marginTop: 24 }}>Year-10 Segment Snapshot (FY2035E)</div>
@@ -454,7 +308,7 @@ export default function FicoModelShell({
                   <th>FY2025A Op Margin</th>
                   <th>FY2035E Op Margin</th>
                   <th>FY2035E Op Income</th>
-                  <th>Standalone EV</th>
+                  <th>{last.year}E Value at {exitPE}×</th>
                 </tr>
               </thead>
               <tbody>
@@ -468,7 +322,7 @@ export default function FicoModelShell({
                   </td>
                   <td style={{ color: accent }}>{fPct(M.rows[9].scoresOpMargin)}</td>
                   <td style={{ color: accent }}>{fB(M.rows[9].scoresOpIncome)}</td>
-                  <td style={{ color: accent, fontWeight: 700 }}>{fB(M.scoresEv)}</td>
+                  <td style={{ color: accent, fontWeight: 700 }}>{fB(M.scoresExitValue)}</td>
                 </tr>
                 <tr>
                   <td style={{ color: "var(--green)", fontWeight: 600 }}>Software</td>
@@ -478,17 +332,17 @@ export default function FicoModelShell({
                   <td style={{ color: "var(--text-2)" }}>{fPct(model.softwareMarginStart)}</td>
                   <td style={{ color: "var(--green)" }}>{fPct(M.rows[9].softwareMargin)}</td>
                   <td style={{ color: "var(--green)" }}>{fB(M.rows[9].softwareOpIncome)}</td>
-                  <td style={{ color: "var(--green)", fontWeight: 700 }}>{fB(M.softwareEv)}</td>
+                  <td style={{ color: "var(--green)", fontWeight: 700 }}>{fB(M.softwareExitValue)}</td>
                 </tr>
                 <tr>
-                  <td style={{ color: "var(--text-2)", fontWeight: 600 }}>Total</td>
+                  <td style={{ color: "var(--text-2)", fontWeight: 600 }}>Total (after corporate)</td>
                   <td style={{ color: "var(--text-2)" }}>{fB(model.scoresBaseRev + model.softwareBaseRev)}</td>
                   <td style={{ color: "var(--text-1)" }}>{fB(M.rows[9].totalRev)}</td>
                   <td style={{ color: "var(--text-3)" }}>blended</td>
                   <td style={{ color: "var(--text-3)" }}>—</td>
                   <td style={{ color: "var(--text-1)" }}>{fPct(M.rows[9].ebitMargin)}</td>
                   <td style={{ color: "var(--text-1)" }}>{fB(M.rows[9].ebit)}</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700 }}>{fB(M.ev)}</td>
+                  <td style={{ color: "var(--accent)", fontWeight: 700 }}>{fB(exitPE * last.netIncome)}</td>
                 </tr>
               </tbody>
             </table>
@@ -496,12 +350,12 @@ export default function FicoModelShell({
 
           {/* Scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            Scenario Comparison · {fPct(model.waccDefault)} WACC · {fPct(model.termGrowth)} Terminal Growth
+            Scenario Comparison · {fPct(model.waccDefault)} WACC · {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as FicoScenario[]).map(s => {
               const sc2 = model.scenarios[s]
-              const m2  = runFicoSotp(model, sc2.scoresPriceGrowth, model.scoresVolumeGrowth, sc2.softwareGrowth, sc2.softwareMarginTarget, model.waccDefault, model.termGrowth)
+              const m2  = runFicoSotp(model, sc2.scoresPriceGrowth, model.scoresVolumeGrowth, sc2.softwareGrowth, sc2.softwareMarginTarget, model.waccDefault, model.exitPE)
               const mt  = SC_COLORS[s]
               const uc2 = m2.updown > 0 ? "var(--green)" : "var(--red)"
               return (
@@ -516,8 +370,8 @@ export default function FicoModelShell({
                   <div className="sc-card-stat">Scores growth: {fPct(sc2.scoresPriceGrowth)}</div>
                   <div className="sc-card-stat">Software growth: {fPct(sc2.softwareGrowth)}</div>
                   <div className="sc-card-stat">Sw margin target: {fPct(sc2.softwareMarginTarget)}</div>
-                  <div className="sc-card-stat">Scores EV: {fB(m2.scoresEv)}</div>
-                  <div className="sc-card-stat">Software EV: {fB(m2.softwareEv)}</div>
+                  <div className="sc-card-stat">Scores value, 2035E: {fB(m2.scoresExitValue)}</div>
+                  <div className="sc-card-stat">Software value, 2035E: {fB(m2.softwareExitValue)}</div>
                   <div className="sc-card-stat">Shares Y10: {fM(m2.rows[9].shares)} (vs {fM(model.sharesOut)})</div>
                   <div className="sc-card-stat">10-yr CAGR: {m2.impliedCAGR > 0 ? "+" : ""}{f1(m2.impliedCAGR * 100)}%</div>
                   <div className="sc-card-stat" style={{ color: "var(--text-3)" }}>{sc2.description}</div>
@@ -551,7 +405,7 @@ export default function FicoModelShell({
                   <th>EBIT Margin</th>
                   <th>Net Income</th>
                   <th>FCF</th>
-                  <th>PV(FCF)</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -568,24 +422,10 @@ export default function FicoModelShell({
                     <td style={{ color: "var(--text-2)" }}>{fPct(r.ebitMargin)}</td>
                     <td style={{ color: "var(--text-2)" }}>{fB(r.netIncome)}</td>
                     <td style={{ color: scColors.color, fontWeight: 600 }}>{fB(r.totalFcf)}</td>
-                    <td style={{ color: "var(--accent)" }}>{fB(r.pvFcf)}</td>
+                    <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={10} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon on FY2035E FCF
-                  </td>
-                  <td colSpan={2} style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={10} style={{ color: "var(--accent)", fontWeight: 700, textAlign: "left" }}>
-                    Enterprise Value
-                  </td>
-                  <td colSpan={2} style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
@@ -635,7 +475,7 @@ export default function FicoModelShell({
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              FY2032–2035: Terminal approach · mature SaaS margins · steady Scores compounding
+              FY2032–2035: mature SaaS margins · steady Scores compounding
             </div>
           </div>
         </div>
@@ -657,7 +497,7 @@ export default function FicoModelShell({
             </span>
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Buyback price = 40× that year&apos;s EPS, on beginning-of-year shares ·
+            Buyback price = {exitPE}× (the exit P/E) that year&apos;s EPS, on beginning-of-year shares ·
             FY2024 actual: 606K shares at avg ~$1,366 · Share count down ~22% since FY2019 · Negative book equity: feature, not bug
           </div>
           <div style={{ overflowX: "auto" }}>
@@ -744,7 +584,7 @@ export default function FicoModelShell({
             Intrinsic Value / Share ($) — Scores Price Growth × Software ARR Growth
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Software margin target fixed at {fPct(softwareMarginTarget)} · WACC {fPct(wacc)} · Terminal g {fPct(termG)} ·
+            Software margin target fixed at {fPct(softwareMarginTarget)} · WACC {fPct(wacc)} · Exit P/E {exitPE}× ·
             Market prices in {fPct(M.impliedScoresGrowth)} Scores CAGR at ${model.currentPrice.toLocaleString()}
           </div>
           <div style={{ overflowX: "auto" }}>
@@ -804,55 +644,8 @@ export default function FicoModelShell({
             ))}
           </div>
 
-          {/* Secondary: WACC × Terminal Growth */}
-          <div className="section-label" style={{ marginTop: 28 }}>
-            Intrinsic Value / Share ($) — WACC × Terminal Growth
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Scores price {fPct(scoresPriceGrowth)} + vol {fPct(scoresVolumeGrowth)} · Software {fPct(softwareGrowth)} · Sw margin target {fPct(softwareMarginTarget)}
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS_WT.colLabels.map((w, ci) => (
-                    <th key={w} style={{
-                      color:      ci === wtWaccIdx ? scColors.color : "var(--text-3)",
-                      fontWeight: ci === wtWaccIdx ? 700 : 400,
-                    }}>
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS_WT.rowLabels.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{
-                      color:      ri === wtTgIdx ? scColors.color : "var(--text-2)",
-                      fontWeight: ri === wtTgIdx ? 700 : 400,
-                    }}>
-                      {fPct(tg)}
-                    </td>
-                    {SENS_WT.colLabels.map((_, ci) => {
-                      const val = SENS_WT.grid[ri][ci]
-                      const sel = ri === wtTgIdx && ci === wtWaccIdx
-                      const cls = sensColor(val)
-                      return (
-                        <td key={ci}
-                          className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}
-                        >
-                          ${val.toLocaleString()}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc} marginTop={28}
+            run={(s, pe) => runFicoSotp(model, model.scenarios[s].scoresPriceGrowth, scoresVolumeGrowth, model.scenarios[s].softwareGrowth, model.scenarios[s].softwareMarginTarget, wacc, pe).exit} />
         </div>
       )}
 
@@ -899,13 +692,11 @@ export default function FicoModelShell({
               title: "SOTP Methodology & FCF Mechanics",
               color: "var(--amber)",
               rows: [
-                ["SOTP approach",              "Each segment valued independently on post-tax operating income · corp items bridged separately"],
-                ["Scores standalone EV",       "Σ PV(ScoresOpIncome × (1−tax)) + PV(TV_scores) — pure royalty stream, no capex at segment level"],
-                ["Software standalone EV",     "Σ PV(SoftwareOpIncome × (1−tax)) + PV(TV_software) — SaaS ARR stream"],
-                ["Corporate bridge",           "Total integrated EV − Scores EV − Software EV = PV of net corporate drag (G&A, interest, capex, D&A, SBC)"],
-                ["Integrated FCF",             "NetIncome + D&A + SBC − Capex (standard unlevered FCF build)"],
+                ["SOTP approach",              "Year-10 post-tax income of each segment × exit P/E, less corporate overhead and interest at the same multiple"],
+                ["Earnings used",              "Net income, after stock comp and interest. Net debt is not subtracted again"],
+                ["Integrated FCF",             "NetIncome + D&A + SBC − Capex (after interest)"],
                 ["SBC treatment",              "SBC added back in FCF (GAAP accounting) but creates new shares → net buybacks = FCF − SBC"],
-                ["Buyback price",              "40× that year's EPS, on beginning-of-year shares"],
+                ["Buyback price",              "Exit P/E × that year's EPS, on beginning-of-year shares"],
                 ["Corp G&A growth",            `${fPct(model.corpGrowthRate)}/yr — GDP-like inflation on $${(model.corpGandABase * 1000).toFixed(0)}M base`],
                 ["Interest expense",           `$${(model.interestExpense * 1000).toFixed(0)}M fixed — $3.37B net debt × ~5% average rate`],
                 ["D&A",                        `$${(model.dnaAnnual * 1000).toFixed(0)}M fixed annual add-back`],
@@ -922,9 +713,7 @@ export default function FicoModelShell({
                 ["Leverage context",           "Investment-grade · FCF ~$900M covers ~5× annual interest · deliberate, not distressed"],
                 ["Negative book equity",       "Feature of asset-light buyback cannibals — cash flows, not assets, support value"],
                 ["WACC default",               `${fPct(model.waccDefault)} · high-quality compounder + investment-grade credit + minimal capex`],
-                ["Terminal growth default",    `${fPct(model.termGrowth)} · financial data monopoly · GDP+ long-run growth is defensible`],
-                ["Gordon multiple",            `${f1(M.gordon)}× on FY2035E FCF at current sliders`],
-                ["TV / EV",                    `${f1(M.tvWeight * 100)}% of total EV — typical for high-quality compounder DCFs`],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
                 ["Reverse DCF",                `Market prices ${fPct(M.impliedScoresGrowth)} Scores CAGR at $${model.currentPrice.toLocaleString()} — is that achievable given structural pricing trajectory?`],
                 ["Shares today",               `${fM(model.sharesOut)} diluted (Q2 FY2026) · down ~22% since FY2019`],
                 ["Model last updated",         model.lastUpdated],
@@ -960,8 +749,8 @@ export default function FicoModelShell({
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · All figures in USD ·
-        Two-segment SOTP DCF · Scores: pricing moat + fixed-cost leverage · Software: SaaS margin recovery ·
-        Net buybacks = FCF − SBC · Value/share = (equity − PV of FCF spent on buybacks) ÷ year-10 diluted count ·
+        Two-segment SOTP · Scores: pricing moat + fixed-cost leverage · Software: SaaS margin recovery ·
+        Net buybacks = FCF − SBC · Value/share = year-10 EPS × exit P/E, discounted at WACC ·
         FY2025A actuals from SEC filings and public data · Updated {model.lastUpdated}
       </div>
     </div>

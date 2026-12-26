@@ -1,7 +1,8 @@
 "use client"
 import { useState, useMemo } from "react"
 import type { CostcoModelConfig, CostcoScenario } from "@/lib/costco-models"
-import { runCostcoDCF, buildCostcoSensitivity } from "@/lib/costco-engine"
+import { runCostcoDCF } from "@/lib/costco-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<CostcoScenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -19,11 +20,10 @@ export default function CostcoModelShell({ model, priceSource }: {
 }) {
   const [sc,    setSc]    = useState<CostcoScenario>("base")
   const [wacc,  setWacc]  = useState(model.waccDefault)
-  const [termG, setTermG] = useState(model.termGrowth)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [tab,   setTab]   = useState<"model" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runCostcoDCF(model, sc, wacc, termG), [model, sc, wacc, termG])
-  const SENS = useMemo(() => buildCostcoSensitivity(model, sc),     [model, sc])
+  const M    = useMemo(() => runCostcoDCF(model, sc, wacc, exitPE), [model, sc, wacc, exitPE])
 
   const scColors = SC_COLORS[sc]
   const accent   = model.accentColor ?? "var(--accent)"
@@ -42,32 +42,21 @@ export default function CostcoModelShell({ model, priceSource }: {
     {
       label: "10-yr Implied CAGR",
       value: `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,
-      sub:   `+ ${fPct(M.divYieldFwd)} dividend on top`,
+      sub:   `from $${model.currentPrice} today · dividends included`,
       color: upCol,
     },
+    ...exitKpis(M.exit, M.rows[9].year),
     {
-      label: "Enterprise Value",
-      value: fUsdB(M.ev),
-      sub:   `PV FCF ${fUsdB(M.sumPvFcf)} · PV TV ${fUsdB(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "Intrinsic Equity Value",
-      value: fUsdB(M.equity),
-      sub:   `EV ${netCash ? "+" : "−"} $${f1(Math.abs(model.netDebt))}B net ${netCash ? "cash" : "debt"}`,
-      color: scColors.color,
+      label: "Dividend Yield",
+      value: fPct(M.rows[0].dps / model.currentPrice),
+      sub:   `${M.rows[0].year}E ${fPrice(M.rows[0].dps)}/sh · already in the CAGR`,
+      color: "var(--purple)",
     },
     {
       label: "2035E FCF / Share",
       value: fUsd2(M.rows[9].fcf / model.sharesOut),
       sub:   `EPS proxy ${fUsd2(M.rows[9].eps)} · DPS ${fUsd2(M.rows[9].dps)}`,
       color: "var(--text-1)",
-    },
-    {
-      label: "Dividend Yield",
-      value: fPct(M.divYieldFwd),
-      sub:   `2026E $${M.rows[0].dps.toFixed(2)}/sh · ${fPct(M.rows[0].payout)} of EPS`,
-      color: "var(--purple)",
     },
   ]
 
@@ -79,7 +68,7 @@ export default function CostcoModelShell({ model, priceSource }: {
           <div className="model-ticker-badge" style={{ background: accent === "var(--accent)" ? "#1457c8" : accent }}>
             {model.ticker}
           </div>
-          <div className="model-header-label">{model.name} · {model.exchange} · Simple FCF DCF</div>
+          <div className="model-header-label">{model.name} · {model.exchange} · Exit P/E Model</div>
         </div>
         <div className="model-subline">
           Base year FY{model.baseYear}A · Total revenue {fUsdB(model.baseRevenue)} ·{" "}
@@ -94,7 +83,7 @@ export default function CostcoModelShell({ model, priceSource }: {
         <div className="model-subline">
           Three drivers: revenue {fPct(A.revGrowth)}/yr · gross margin {fPct(A.grossMargin)} · operating margin {fPct(A.opMargin)} ·{" "}
           capex held at {fPct(model.capexRate)} of revenue · 100% of residual FCF paid out as dividends ·{" "}
-          tax {fPct(model.taxRate)} · WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+          tax {fPct(model.taxRate)} · WACC {fPct(wacc)} · Exit P/E {exitPE}×
         </div>
         <div className="model-subline">
           FCF build: NOPAT + D&amp;A ({fPct(model.dnaRate)} of revenue) − Capex + working-capital tailwind ({fPct(model.nwcTailwindRate)} of Δrevenue)
@@ -126,17 +115,7 @@ export default function CostcoModelShell({ model, priceSource }: {
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 160, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 160 }}>
-            <span>1.5%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         <div className="control-group">
           <div className="section-label">View</div>
@@ -176,7 +155,7 @@ export default function CostcoModelShell({ model, priceSource }: {
                   <th>− Capex ({fPct(model.capexRate)})</th>
                   <th>+ NWC tailwind</th>
                   <th>FCF</th>
-                  <th>PV of FCF</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -196,23 +175,11 @@ export default function CostcoModelShell({ model, priceSource }: {
                       <td style={{ color: "var(--text-2)" }}>{fUsdB(r.capex)}</td>
                       <td style={{ color: "var(--green)" }}>{fUsdB(r.nwcTailwind)}</td>
                       <td style={{ color: "var(--purple)" }}>{fUsdB(r.fcf)}</td>
-                      <td style={{ color: "var(--accent)" }}>{fUsdB(r.pvFcf)}</td>
+                      <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={9} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fUsdB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={9} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value (PV FCF + PV TV)</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fUsdB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
@@ -254,25 +221,8 @@ export default function CostcoModelShell({ model, priceSource }: {
           </div>
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">Value Bridge → Per Share</div>
-            {[
-              ["Enterprise value (PV FCF + PV TV)",     fUsdB(M.ev),                                 "var(--text-1)"],
-              [`${netCash ? "(+) Net cash" : "(−) Net debt"} (FY${model.baseYear}A)`, `$${f1(Math.abs(model.netDebt))}B`, netCash ? "var(--green)" : "var(--red)"],
-              ["(=) Intrinsic equity value",           fUsdB(M.equity),                             "var(--accent)"],
-              [`÷ Shares (${f1(model.sharesOut * 1000)}M)`, fUsd2(M.perShare),                       "var(--text-2)"],
-              ["Intrinsic value / share",              fUsd2(M.perShare),                           scColors.color],
-              ["Current price",                        `$${model.currentPrice}`,                    "var(--text-3)"],
-              ["Implied upside / (downside)",          `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`, upCol        ],
-              ["10-yr implied CAGR (ex-dividend)",     `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol ],
-              ["Forward dividend yield",               fPct(M.divYieldFwd),                         "var(--purple)"],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note="All free cash flow is paid out as dividends. Net cash stays at today's level and is added in year 10." />
 
           {/* legend */}
           <div className="phase-legend">
@@ -282,7 +232,7 @@ export default function CostcoModelShell({ model, priceSource }: {
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              {model.baseYear + 6}–{model.baseYear + 10}: Phase 2 (terminal approach)
+              {model.baseYear + 6}–{model.baseYear + 10}: Phase 2
             </div>
             <span style={{ fontSize: 11, color: scColors.color }}>★ = mid-period milestone year</span>
           </div>
@@ -292,69 +242,16 @@ export default function CostcoModelShell({ model, priceSource }: {
       {/* ── SENSITIVITY TAB ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / Share ($) — {cap(sc)} Case
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = terminal growth · Columns = WACC · Highlighted = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{ color: Math.abs(tg - termG) < 0.001 ? scColors.color : "var(--text-2)", fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400 }}>
-                      {fPct(tg)}
-                    </td>
-                    {SENS.waccs.map((w, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(tg - termG) < 0.001
-                      const ratio = val / model.currentPrice
-                      const cls = ratio >= 1.3 ? "sens-cell-green" : ratio >= 1.0 ? "sens-cell-accent" : ratio >= 0.7 ? "sens-cell-amber" : "sens-cell-red"
-                      return (
-                        <td key={w} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
-                          ${val}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc}
+            run={(s, pe) => runCostcoDCF(model, s, wacc, pe).exit} />
 
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as CostcoScenario[]).map(s => {
-              const m2 = runCostcoDCF(model, s, model.waccDefault, model.termGrowth)
+              const m2 = runCostcoDCF(model, s, model.waccDefault, model.exitPE)
               const mt = SC_COLORS[s]
               const a2 = model.scenarios[s]
               return (
@@ -367,7 +264,7 @@ export default function CostcoModelShell({ model, priceSource }: {
                   <div className="sc-card-stat">Rev {fPct(a2.revGrowth)} · GM {fPct(a2.grossMargin)} · OM {fPct(a2.opMargin)}</div>
                   <div className="sc-card-stat">2035E EPS: {fUsd2(m2.rows[9].eps)}</div>
                   <div className="sc-card-stat">2035E DPS: {fUsd2(m2.rows[9].dps)}</div>
-                  <div className="sc-card-stat">Equity IV: {fUsdB(m2.equity)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                 </div>
               )
             })}
@@ -412,8 +309,7 @@ export default function CostcoModelShell({ model, priceSource }: {
                 ["Tax rate", `${fPct(model.taxRate)} normalized (FY2025 reported 25.13%)`],
                 ["Shares", `${f1(model.sharesOut * 1000)}M diluted, held flat`],
                 ["Default WACC", fPct(model.waccDefault)],
-                ["Default terminal growth", fPct(model.termGrowth)],
-                ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
                 [`Net ${netCash ? "cash" : "debt"}`, `$${f1(Math.abs(model.netDebt))}B (FY${model.baseYear}A)`],
                 ["Current price", `$${model.currentPrice}`],
                 ["Model last updated", model.lastUpdated],
@@ -435,7 +331,7 @@ export default function CostcoModelShell({ model, priceSource }: {
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice ·
-        Value/share = (Σ PV FCF + PV terminal {netCash ? "+" : "−"} net {netCash ? "cash" : "debt"}) ÷ shares · 100% of FCF paid as dividends ·
+        Value/share = dividends + year-10 EPS × exit P/E {netCash ? "+" : "−"} net {netCash ? "cash" : "debt"}, discounted at WACC · 100% of FCF paid as dividends ·
         Updated {model.lastUpdated}
       </div>
     </div>

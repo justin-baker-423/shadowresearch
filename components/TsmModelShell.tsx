@@ -1,7 +1,8 @@
 "use client"
 import { useState, useMemo } from "react"
 import type { ModelConfig, Scenario } from "@/lib/models"
-import { runDCF, buildSensitivity } from "@/lib/dcf-engine"
+import { runDCF } from "@/lib/dcf-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<Scenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -20,11 +21,10 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
 
   const [sc,    setSc]    = useState<Scenario>("base")
   const [wacc,  setWacc]  = useState(model.waccDefault)
-  const [termG, setTermG] = useState(model.termGrowth)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [tab,   setTab]   = useState<"model" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runDCF(model, sc, wacc, termG), [model, sc, wacc, termG])
-  const SENS = useMemo(() => buildSensitivity(model, sc),     [model, sc])
+  const M    = useMemo(() => runDCF(model, sc, wacc, exitPE), [model, sc, wacc, exitPE])
 
   const scColors = SC_COLORS[sc]
   const upCol    = M.updown > 0 ? "var(--green)" : "var(--red)"
@@ -42,18 +42,7 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
       sub:   `from ${curr}${model.currentPrice} today`,
       color: upCol,
     },
-    {
-      label: "Enterprise Value",
-      value: fB(M.ev, curr),
-      sub:   `PV Earnings ${fB(M.sumPvFcf, curr)} · PV TV ${fB(M.pvTv, curr)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   "Terminal value weight",
-      color: "var(--amber)",
-    },
+    ...exitKpis(M.exit, M.rows[9].year, curr),
     {
       label: `${model.baseYear + 10}E Revenue`,
       value: fB(M.rows[9].rev, curr),
@@ -96,7 +85,7 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
         </div>
         <div className="model-subline">
           Earnings-based DCF · CapEx treated as durable asset investment, not subtracted from earnings ·{" "}
-          Effective tax ~15% embedded in NI margins · Annual dividend $3.80/ADR · WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+          Effective tax ~15% embedded in NI margins · Annual dividend $3.80/ADR · WACC {fPct(wacc)} · Exit P/E {exitPE}×
         </div>
       </div>
 
@@ -129,17 +118,7 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>1.5%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         <div className="control-group">
           <div className="section-label">View</div>
@@ -177,7 +156,7 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
                   <th>Rev Δ</th>
                   <th>NI Margin</th>
                   <th>Net Income</th>
-                  <th>PV of NI</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -195,45 +174,17 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
                       </td>
                       <td style={{ color: scColors.color }}>{fPct(r.niM)}</td>
                       <td>{fB(r.fcf, curr)}</td>
-                      <td style={{ color: "var(--accent)" }}>{fB(r.pvFcf, curr)}</td>
+                      <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE, curr)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={5} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv, curr)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={5} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev, curr)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-ADR Value Bridge</div>
-            {[
-              ["Enterprise Value",                    fB(M.ev, curr),                                  "var(--text-1)"],
-              [`(+) Net cash (FY${model.baseYear}A)`, `${curr}${f1(model.netCash)}B`,                  "var(--green)" ],
-              ["Equity Value",                        fB(M.equity, curr),                              "var(--accent)"],
-              ["÷ ADRs outstanding",                  f1(model.sharesOut) + "B (flat — no buybacks)",  "var(--text-2)"],
-              ["Intrinsic Value / ADR",               fShare(M.perShare, curr),                        scColors.color ],
-              ["Current price reference",             `${curr}${model.currentPrice}/ADR`,              "var(--text-3)"],
-              ["Implied upside / (downside)",         `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,   upCol          ],
-              ["10-yr implied CAGR",                  `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color} curr={curr} unit="ADR"
+            note="Dividends grow with earnings. Earnings above dividends and growth capex stay in cash and are added in year 10. Today's net cash is left out because net income already includes the interest on it." />
 
           <div className="phase-legend">
             <div className="phase-item">
@@ -252,68 +203,15 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
       {/* ── SENSITIVITY TAB ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / ADR ({curr}) — {sc.charAt(0).toUpperCase() + sc.slice(1)} Revenue & NI Margin Profile
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = terminal growth · Columns = WACC · Highlighted = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{ color: Math.abs(tg - termG) < 0.001 ? scColors.color : "var(--text-2)", fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400 }}>
-                      {fPct(tg)}
-                    </td>
-                    {SENS.waccs.map((w, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(tg - termG) < 0.001
-                      const ratio = val / model.currentPrice
-                      const cls = ratio >= 1.3 ? "sens-cell-green" : ratio >= 1.0 ? "sens-cell-accent" : ratio >= 0.7 ? "sens-cell-amber" : "sens-cell-red"
-                      return (
-                        <td key={w} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
-                          {curr}{val}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>${curr}${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `${curr}${Math.round(model.currentPrice)}–${curr}${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `${curr}${Math.round(model.currentPrice * 0.7)}–${curr}${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<${curr}${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc}
+            run={(s, pe) => runDCF(model, s, wacc, pe).exit} />
 
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal Growth
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as Scenario[]).map(s => {
-              const m2 = runDCF(model, s, model.waccDefault, model.termGrowth)
+              const m2 = runDCF(model, s, model.waccDefault, model.exitPE)
               const mt = SC_COLORS[s]
               return (
                 <div key={s} className="sc-card" style={{ background: mt.dim + "88", border: `1px solid ${mt.color}44` }}>
@@ -324,7 +222,7 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
                   </div>
                   <div className="sc-card-stat">2035E Rev: {fB(m2.rows[9].rev, curr)}</div>
                   <div className="sc-card-stat">2035E NI Margin: {fPct(m2.rows[9].niM)}</div>
-                  <div className="sc-card-stat">EV: {fB(m2.ev, curr)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                 </div>
               )
             })}
@@ -371,7 +269,7 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
               rows: [
                 ["ADR structure",       "5.19B diluted ADRs · 1 ADR = 5 ordinary shares · 25.93B ordinary total"],
                 ["No buyback program",  "TSMC returns capital exclusively via dividends"],
-                ["Annual dividend",     "$3.80/ADR ($0.95/quarter) · ~0.9% yield at $416 · grows with revenue"],
+                ["Annual dividend",     "$3.80/ADR ($0.95/quarter) · ~0.9% yield at $416 · grows with earnings per share"],
                 ["Balance sheet",       "Cash $99.7B · Debt $28.5B · Net cash $71.1B (FY2025A)"],
                 ["Shares (all years)",  f1(model.sharesOut) + "B flat · no dilution or repurchase modeled"],
               ],
@@ -381,8 +279,7 @@ export default function TsmModelShell({ model, priceSource }: { model: ModelConf
               color: "var(--amber)",
               rows: [
                 ["Default WACC",            fPct(model.waccDefault) + " · reflects Taiwan geopolitical + currency risk vs US tech"],
-                ["Default terminal growth", fPct(model.termGrowth)],
-                ["Gordon multiple",         f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "× at default WACC/g"],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
                 ["Current price ref",       `${curr}${model.currentPrice}/ADR · ~$2.16T market cap · ~36× TTM P/E`],
                 ["Currency",                "USD (TSMC reports financials in both USD and TWD)"],
                 ["FX assumption",           "1 USD = 31.7 TWD (Q2 2026 guidance basis)"],

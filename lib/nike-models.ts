@@ -24,9 +24,10 @@
 //
 //  Capital return:
 //    • Dividends: 2%/yr growth through FY2028, then scenario-dependent
-//    • Buybacks: residual FCF after dividends, at pre-set price path
-//    • Buyback price path is illustrative — noted in assumptions
+//    • Buybacks: residual FCF after dividends, priced at the exit P/E
 // ─────────────────────────────────────────────────────────────────
+
+import { STANDARD_EXIT_PE } from "./exit-value"
 
 export interface NikeScenarioConfig {
   description: string
@@ -46,7 +47,6 @@ export interface NikeScenarioConfig {
 
   // Capital return
   dps:          number[]   // 10 values: annual dividend per share ($)
-  buybackPrice: number[]   // 10 values: assumed price for share retirement ($)
 }
 
 export interface NikeModelConfig {
@@ -64,7 +64,7 @@ export interface NikeModelConfig {
   taxRate:      number    // fraction
 
   waccDefault:  number
-  termGrowth:   number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   accentColor:  string
 
   scenarios: {
@@ -98,7 +98,7 @@ const NKE: NikeModelConfig = {
   taxRate:      0.19,
 
   waccDefault:  0.09,
-  termGrowth:   0.025,
+  exitPE:       STANDARD_EXIT_PE,
   accentColor:  "#111111",  // Nike black
 
   scenarios: {
@@ -140,7 +140,6 @@ const NKE: NikeModelConfig = {
       dps: yr(1.64, 1.67, 1.70, 1.74, 1.77, 1.81, 1.84, 1.88, 1.92, 1.95),
 
       // Buyback price: Low price environment given weak results
-      buybackPrice: yr(55, 58, 60, 62, 64, 66, 68, 70, 72, 74),
     },
 
     // ──────────────────────────────────────────────────────────────
@@ -181,7 +180,6 @@ const NKE: NikeModelConfig = {
       dps: yr(1.64, 1.67, 1.70, 1.87, 2.06, 2.26, 2.49, 2.74, 3.01, 3.31),
 
       // Buyback price: Modest recovery in line with fundamentals
-      buybackPrice: yr(60, 63, 67, 72, 77, 83, 89, 96, 103, 111),
     },
 
     // ──────────────────────────────────────────────────────────────
@@ -217,7 +215,6 @@ const NKE: NikeModelConfig = {
       dps: yr(1.64, 1.67, 1.70, 1.87, 2.06, 2.26, 2.49, 2.74, 3.01, 3.31),
 
       // Buyback price: Strong re-rating as turnaround plays out
-      buybackPrice: yr(62, 68, 76, 85, 94, 104, 115, 127, 140, 154),
     },
   },
 }

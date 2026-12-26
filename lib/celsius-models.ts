@@ -12,6 +12,7 @@
 //    per Note 14 of FY2025 10-K). Included in fully diluted count.
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 import type { ModelConfig } from "./models"
 
 export const CELSIUS_MODELS: ModelConfig[] = [
@@ -37,9 +38,9 @@ export const CELSIUS_MODELS: ModelConfig[] = [
 
     taxRate:      0.22,     // normalized (FY23: 22.3%, FY24: 25.6%; FY25 13.6% was atypical DTA)
     sbcHaircut:   0.01,     // ~$28M FY2025 SBC / $2,515M revenue ≈ 1.1%
-    buybackRate:  0.008,    // fallback (unused when buybackPE is set)
-    buybackPE:    20,       // 100% of FCF repurchased at 20× owner earnings/share
-    termGrowth:   0.03,
+    buybackRate:  0,
+    buybackAllFcf: true,    // 100% of FCF buys back stock at the exit P/E
+    exitPE:       STANDARD_EXIT_PE,
     waccDefault:  0.10,
 
     accentColor:  "#2BD9A5",  // Celsius teal/green

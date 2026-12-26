@@ -19,13 +19,12 @@
 //                                              out — no buybacks, shares
 //                                              and net cash held flat]
 //
-//  EV     = Σ PV(FCF) + PV(TV)               TV = FCF₁₀ × (1+g)/(w−g)
-//  Equity = EV − net debt                    [net debt is negative here,
-//                                              i.e. net cash adds to equity]
-//  perShare = Equity / shares
+//  Value: dividends + (year-10 NOPAT × exit P/E + net cash) ÷ shares
+//  (exit-value.ts)
 // ─────────────────────────────────────────────────────────────────
 
 import type { CostcoModelConfig, CostcoScenario } from "./costco-models"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface CostcoRow {
   year:      number
@@ -42,33 +41,25 @@ export interface CostcoRow {
   capex:     number   // $B
   nwcTailwind: number // $B working-capital cash inflow from revenue growth
   fcf:       number   // $B residual free cash flow
-  pvFcf:     number   // $B
   dps:       number   // $/share (= fcf / shares — 100% payout)
   divGrowth: number
   payout:    number   // dps / eps
+  priceAtPE:   number   // year-end share price at the exit P/E
 }
 
 export interface CostcoResult {
   rows:        CostcoRow[]
-  sumPvFcf:    number   // $B
-  pvTv:        number   // $B
-  ev:          number   // $B
-  netDebt:     number   // $B
-  equity:      number   // $B intrinsic equity value
-  perShare:    number   // $ intrinsic value / share  ← headline
-  gordon:      number
-  tvWeight:    number
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
   updown:      number   // % vs current price
-  impliedCAGR: number   // 10-yr CAGR off current price
-  divYieldFwd: number   // 2026E DPS / current price
-  divYieldTtm: number   // current DPS / current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function runCostcoDCF(
   model: CostcoModelConfig,
   sc:    CostcoScenario,
   wacc:  number,
-  termG: number,
+  exitPE: number,
 ): CostcoResult {
   const { baseRevenue, netDebt, sharesOut, taxRate, capexRate, dnaRate, nwcTailwindRate, dps0, currentPrice } = model
   const { revGrowth, grossMargin, opMargin } = model.scenarios[sc]
@@ -90,7 +81,6 @@ export function runCostcoDCF(
     const capex       = rev * capexRate
     const nwcTailwind = (rev - prevRev) * nwcTailwindRate
     const fcf   = nopat + dna - capex + nwcTailwind
-    const pvFcf = fcf / Math.pow(1 + wacc, i + 1)
 
     const dps       = fcf / sharesOut          // 100% of residual FCF paid out
     const divGrowth = prevDps > 0 ? (dps - prevDps) / prevDps : 0
@@ -99,53 +89,28 @@ export function runCostcoDCF(
     rows.push({
       year, rev, revGrowth, grossM: grossMargin, gross,
       opM: opMargin, ebit, nopat, eps, dna,
-      capexRate, capex, nwcTailwind, fcf, pvFcf,
+      capexRate, capex, nwcTailwind, fcf,
       dps, divGrowth, payout,
+      priceAtPE: sharePrice(exitPE, nopat, -netDebt, sharesOut),
     })
 
     prevDps = dps
     prevRev = rev
   }
 
-  const lastFcf = rows[9].fcf
-  const gordon  = (1 + termG) / (wacc - termG)
-  const tv      = lastFcf * gordon
-  const pvTv    = tv / Math.pow(1 + wacc, 10)
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-
-  const ev       = sumPvFcf + pvTv
-  const equity   = ev - netDebt
-  const perShare = equity / sharesOut
-
-  const fvYear10    = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = perShare > 0 && currentPrice > 0
-    ? Math.pow(fvYear10 / currentPrice, 0.1) - 1
-    : 0
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].nopat,
+    lastEarnings:  rows[9].nopat,
+    endingShares:  sharesOut,
+    endingNetCash: -netDebt,
+    dps:           rows.map(r => r.dps),
+  })
 
   return {
-    rows, sumPvFcf, pvTv, ev, netDebt, equity, perShare, gordon,
-    tvWeight:    ev > 0 ? pvTv / ev : 0,
-    updown:      (perShare / currentPrice - 1) * 100,
-    impliedCAGR,
-    divYieldFwd: rows[0].dps / currentPrice,
-    divYieldTtm: dps0 / currentPrice,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
-}
-
-export interface CostcoSensResult {
-  waccs:  number[]
-  tgrows: number[]
-  grid:   number[][]   // [termG row][wacc col] → per-share value
-}
-
-export function buildCostcoSensitivity(
-  model: CostcoModelConfig,
-  sc:    CostcoScenario,
-): CostcoSensResult {
-  const waccs  = [0.07, 0.08, 0.09, 0.10, 0.11]
-  const tgrows = [0.020, 0.025, 0.030, 0.035, 0.040]
-  const grid   = tgrows.map(tg =>
-    waccs.map(w => Math.round(runCostcoDCF(model, sc, w, tg).perShare)),
-  )
-  return { waccs, tgrows, grid }
 }

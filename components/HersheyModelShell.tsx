@@ -1,7 +1,8 @@
 "use client"
 import { useState, useMemo } from "react"
 import type { HersheyModelConfig, HersheyScenario } from "@/lib/hershey-models"
-import { runHersheyDCF, buildHersheySensitivity } from "@/lib/hershey-engine"
+import { runHersheyDCF } from "@/lib/hershey-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<HersheyScenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -19,11 +20,10 @@ export default function HersheyModelShell({ model, priceSource }: {
 }) {
   const [sc,    setSc]    = useState<HersheyScenario>("base")
   const [wacc,  setWacc]  = useState(model.waccDefault)
-  const [termG, setTermG] = useState(model.termGrowth)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [tab,   setTab]   = useState<"model" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runHersheyDCF(model, sc, wacc, termG), [model, sc, wacc, termG])
-  const SENS = useMemo(() => buildHersheySensitivity(model, sc),     [model, sc])
+  const M    = useMemo(() => runHersheyDCF(model, sc, wacc, exitPE), [model, sc, wacc, exitPE])
 
   const scColors = SC_COLORS[sc]
   const accent   = model.accentColor ?? "var(--accent)"
@@ -41,32 +41,21 @@ export default function HersheyModelShell({ model, priceSource }: {
     {
       label: "10-yr Implied CAGR",
       value: `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,
-      sub:   `+ ${fPct(M.divYieldFwd)} dividend on top`,
+      sub:   `from $${model.currentPrice} today · dividends included`,
       color: upCol,
     },
+    ...exitKpis(M.exit, M.rows[9].year),
     {
-      label: "Enterprise Value",
-      value: fUsdB(M.ev),
-      sub:   `PV NOPAT ${fUsdB(M.sumPvNopat)} · PV TV ${fUsdB(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "Intrinsic Equity Value",
-      value: fUsdB(M.equity),
-      sub:   `EV − $${f1(model.netDebt)}B net debt`,
-      color: scColors.color,
+      label: "Dividend Yield",
+      value: fPct(M.rows[0].dps / model.currentPrice),
+      sub:   `${M.rows[0].year}E ${fPrice(M.rows[0].dps)}/sh · already in the CAGR`,
+      color: "var(--purple)",
     },
     {
       label: "2035E EPS",
       value: fUsd2(M.rows[9].eps),
       sub:   `from $${f1(M.baseEps)} base · DPS ${fUsd2(M.rows[9].dps)}`,
       color: "var(--text-1)",
-    },
-    {
-      label: "Dividend Yield",
-      value: fPct(M.divYieldFwd),
-      sub:   `2026E $${M.rows[0].dps.toFixed(2)}/sh · ${fPct(M.rows[0].payout)} payout`,
-      color: "var(--purple)",
     },
   ]
 
@@ -78,7 +67,7 @@ export default function HersheyModelShell({ model, priceSource }: {
           <div className="model-ticker-badge" style={{ background: accent === "var(--accent)" ? "#1457c8" : accent }}>
             {model.ticker}
           </div>
-          <div className="model-header-label">{model.name} · {model.exchange} · Simple Earnings DCF</div>
+          <div className="model-header-label">{model.name} · {model.exchange} · Exit P/E Model</div>
         </div>
         <div className="model-subline">
           Base year FY{model.baseYear}A · Net sales {fUsdB(model.baseRevenue)} ·{" "}
@@ -92,7 +81,7 @@ export default function HersheyModelShell({ model, priceSource }: {
         </div>
         <div className="model-subline">
           Three drivers: revenue {fPct(A.revGrowth)}/yr · gross margin {fPct(A.grossMargin)} · operating margin {fPct(A.opMargin)} ·{" "}
-          dividend grows with EPS off ${model.dps0.toFixed(2)} · tax {fPct(model.taxRate)} · WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+          dividend grows with EPS off ${model.dps0.toFixed(2)} · tax {fPct(model.taxRate)} · WACC {fPct(wacc)} · Exit P/E {exitPE}×
         </div>
       </div>
 
@@ -121,17 +110,7 @@ export default function HersheyModelShell({ model, priceSource }: {
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 160, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 160 }}>
-            <span>1.5%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         <div className="control-group">
           <div className="section-label">View</div>
@@ -157,7 +136,7 @@ export default function HersheyModelShell({ model, priceSource }: {
       {/* ── MODEL TAB ── */}
       {tab === "model" && (
         <div>
-          <div className="section-label">{model.baseYear + 1}–{model.baseYear + 10} Valuation Forecast — {cap(sc)} Case (unlevered, $B)</div>
+          <div className="section-label">{model.baseYear + 1}–{model.baseYear + 10} Valuation Forecast — {cap(sc)} Case ($B)</div>
           <div style={{ overflowX: "auto" }}>
             <table className="data-table">
               <thead>
@@ -166,8 +145,8 @@ export default function HersheyModelShell({ model, priceSource }: {
                   <th>Revenue</th>
                   <th>Rev Δ</th>
                   <th>EBIT ({fPct(A.opMargin)})</th>
-                  <th>NOPAT</th>
-                  <th>PV of NOPAT</th>
+                  <th>Net Income</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -182,24 +161,12 @@ export default function HersheyModelShell({ model, priceSource }: {
                       <td>{fUsdB(r.rev)}</td>
                       <td style={{ color: "var(--text-2)" }}>{fPct(r.revGrowth)}</td>
                       <td style={{ color: scColors.color }}>{fUsdB(r.ebit)}</td>
-                      <td>{fUsdB(r.nopat)}</td>
-                      <td style={{ color: "var(--accent)" }}>{fUsdB(r.pvNopat)}</td>
+                      <td>{fUsdB(r.ni)}</td>
+                      <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={5} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fUsdB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={5} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value (PV NOPAT + PV TV)</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fUsdB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
@@ -243,25 +210,8 @@ export default function HersheyModelShell({ model, priceSource }: {
           </div>
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">Value Bridge → Per Share</div>
-            {[
-              ["Enterprise value (PV NOPAT + PV TV)",  fUsdB(M.ev),                                 "var(--text-1)"],
-              [`(−) Net debt (FY${model.baseYear}A)`,  `$${f1(model.netDebt)}B`,                     "var(--red)"],
-              ["(=) Intrinsic equity value",           fUsdB(M.equity),                             "var(--accent)"],
-              [`÷ Shares (${f1(model.sharesOut * 1000)}M)`, fUsd2(M.perShare),                       "var(--text-2)"],
-              ["Intrinsic value / share",              fUsd2(M.perShare),                           scColors.color],
-              ["Current price",                        `$${model.currentPrice}`,                    "var(--text-3)"],
-              ["Implied upside / (downside)",          `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`, upCol        ],
-              ["10-yr implied CAGR (ex-dividend)",     `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol ],
-              ["Forward dividend yield",               fPct(M.divYieldFwd),                         "var(--purple)"],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note="Dividends grow with earnings. Earnings not paid out stay in cash and are added in year 10." />
 
           {/* legend */}
           <div className="phase-legend">
@@ -271,7 +221,7 @@ export default function HersheyModelShell({ model, priceSource }: {
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              {model.baseYear + 6}–{model.baseYear + 10}: Phase 2 (terminal approach)
+              {model.baseYear + 6}–{model.baseYear + 10}: Phase 2
             </div>
             <span style={{ fontSize: 11, color: scColors.color }}>★ = mid-period milestone year</span>
           </div>
@@ -281,69 +231,16 @@ export default function HersheyModelShell({ model, priceSource }: {
       {/* ── SENSITIVITY TAB ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / Share ($) — {cap(sc)} Case
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = terminal growth · Columns = WACC · Highlighted = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{ color: Math.abs(tg - termG) < 0.001 ? scColors.color : "var(--text-2)", fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400 }}>
-                      {fPct(tg)}
-                    </td>
-                    {SENS.waccs.map((w, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(tg - termG) < 0.001
-                      const ratio = val / model.currentPrice
-                      const cls = ratio >= 1.3 ? "sens-cell-green" : ratio >= 1.0 ? "sens-cell-accent" : ratio >= 0.7 ? "sens-cell-amber" : "sens-cell-red"
-                      return (
-                        <td key={w} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
-                          ${val}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc}
+            run={(s, pe) => runHersheyDCF(model, s, wacc, pe).exit} />
 
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as HersheyScenario[]).map(s => {
-              const m2 = runHersheyDCF(model, s, model.waccDefault, model.termGrowth)
+              const m2 = runHersheyDCF(model, s, model.waccDefault, model.exitPE)
               const mt = SC_COLORS[s]
               const a2 = model.scenarios[s]
               return (
@@ -356,7 +253,7 @@ export default function HersheyModelShell({ model, priceSource }: {
                   <div className="sc-card-stat">Rev {fPct(a2.revGrowth)} · GM {fPct(a2.grossMargin)} · OM {fPct(a2.opMargin)}</div>
                   <div className="sc-card-stat">2035E EPS: {fUsd2(m2.rows[9].eps)}</div>
                   <div className="sc-card-stat">2035E DPS: {fUsd2(m2.rows[9].dps)}</div>
-                  <div className="sc-card-stat">Equity IV: {fUsdB(m2.equity)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                 </div>
               )
             })}
@@ -395,11 +292,10 @@ export default function HersheyModelShell({ model, priceSource }: {
               title: "Valuation",
               color: "var(--amber)",
               rows: [
-                ["Cash flow", "NOPAT = EBIT × (1 − tax); ≈ FCF (D&A ≈ capex)"],
+                ["Earnings used", "Net income, after interest and tax"],
                 ["Default WACC", fPct(model.waccDefault)],
-                ["Default terminal growth", fPct(model.termGrowth)],
-                ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
-                ["Net debt", `$${f1(model.netDebt)}B (FY${model.baseYear}A)`],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
+                ["Net debt", `$${f1(model.netDebt)}B (FY${model.baseYear}A) — not subtracted, because net income is already after interest`],
                 ["Current price", `$${model.currentPrice}`],
                 ["Model last updated", model.lastUpdated],
               ],
@@ -420,7 +316,7 @@ export default function HersheyModelShell({ model, priceSource }: {
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice ·
-        Value/share = (Σ PV NOPAT + PV terminal − net debt) ÷ shares · dividend grows with EPS ·
+        Value/share = dividends + year-10 EPS × exit P/E + retained cash, discounted at WACC · dividend grows with EPS ·
         Updated {model.lastUpdated}
       </div>
     </div>

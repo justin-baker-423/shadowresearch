@@ -3,6 +3,7 @@ import { useState, useMemo } from "react"
 import type { NvrModelConfig, NvrScenario } from "@/lib/nvr-models"
 import { runNvrDCF, nvrInputs, nvrPriceForReturn } from "@/lib/nvr-engine"
 import { SegmentChart, C } from "@/components/AmazonCharts"
+import { ExitBridge, ExitPeSlider, exitKpis, fPrice } from "@/components/ExitPeSections"
 
 const SCENARIOS: NvrScenario[] = ["bear", "base", "bull"]
 const HURDLE = 0.20
@@ -107,7 +108,7 @@ export default function NvrModelShell({ model, priceSource }: {
   const last     = M.rows[9]
   const sgaRatio = model.baseSga / model.baseRevenue
   const ttmGM    = 1 - model.baseCogs / model.baseRevenue
-  const hurdlePx = nvrPriceForReturn(M.perShare, inp.wacc, HURDLE)
+  const hurdlePx = nvrPriceForReturn(M.exit.exitPrice, HURDLE)
   const ttmPE    = model.currentPrice / model.baseEps
 
   const kpis = [
@@ -118,12 +119,9 @@ export default function NvrModelShell({ model, priceSource }: {
     {
       label: "10-yr Implied CAGR", value: fSign(M.impliedCAGR),
       color: M.impliedCAGR >= HURDLE ? "var(--green)" : "var(--amber)",
-      sub: `DCF · hurdle ${fPct(HURDLE)}`,
+      sub: `hurdle ${fPct(HURDLE)}`,
     },
-    {
-      label: "Exit Multiple CAGR", value: fSign(M.buybackCAGR), color: "var(--purple)",
-      sub: `${model.exitPE}× ${last.year}E EPS of ${fUsd(last.eps)}`,
-    },
+    ...exitKpis(M.exit, last.year),
     {
       label: `Price for ${Math.round(HURDLE * 100)}% Return`, value: fUsd(hurdlePx), color: "var(--text-1)",
       sub: `${f1((hurdlePx / model.currentPrice - 1) * 100)}% vs current price`,
@@ -144,7 +142,7 @@ export default function NvrModelShell({ model, priceSource }: {
       <div className="model-header">
         <div className="model-header-row">
           <div className="model-ticker-badge" style={{ background: accent }}>{model.ticker}</div>
-          <div className="model-header-label">{model.name} · {model.exchange} · Gross-Margin DCF</div>
+          <div className="model-header-label">{model.name} · {model.exchange} · Gross-Margin Model</div>
         </div>
         <div className="model-subline">
           Base {model.baseLabel} · Homebuilding revenue {fB(model.baseRevenue)} · Gross margin {fPct(ttmGM)} ·{" "}
@@ -157,7 +155,7 @@ export default function NvrModelShell({ model, priceSource }: {
         </div>
         <div className="model-subline">
           Revenue and SG&amp;A both grow {fPct(inp.revGrowth)}/yr, so gross margin drives the result ·{" "}
-          100% of FCF buys back stock at {f1(inp.buybackPE)}× that year&apos;s EPS
+          100% of FCF buys back stock at the exit P/E of {inp.exitPE}×
         </div>
       </div>
 
@@ -176,8 +174,7 @@ export default function NvrModelShell({ model, priceSource }: {
         <Slider label="Gross margin" value={inp.grossMargin} min={14} max={28} step={0.5} fmt={fPct} color={color} onChange={grossMargin => set({ grossMargin })} />
         <Slider label="Revenue + SG&A growth" value={inp.revGrowth} min={0} max={10} step={0.5} fmt={fPct} color={color} onChange={revGrowth => set({ revGrowth })} />
         <Slider label="WACC" value={inp.wacc} min={7} max={12} step={0.5} fmt={fPct} color={color} onChange={wacc => set({ wacc })} />
-        <Slider label="Terminal growth" value={inp.termG} min={1} max={4} step={0.5} fmt={fPct} color={color} onChange={termG => set({ termG })} />
-        <Slider label="Buyback P/E" value={inp.buybackPE} min={8} max={25} step={0.5} scale={1} fmt={n => f1(n) + "×"} color={color} onChange={buybackPE => set({ buybackPE })} />
+        <ExitPeSlider value={inp.exitPE} onChange={exitPE => set({ exitPE })} color={color} width={150} />
         <Slider label="FCF / net income" value={inp.fcfConversion} min={70} max={100} step={1} fmt={fPct} color={color} onChange={fcfConversion => set({ fcfConversion })} />
         <div className="control-group">
           <div className="section-label">View</div>
@@ -228,7 +225,7 @@ export default function NvrModelShell({ model, priceSource }: {
                   <th>Operating profit</th>
                   <th>Net income</th>
                   <th>FCF ({fPct(inp.fcfConversion)})</th>
-                  <th>PV of FCF</th>
+                  <th>Price at {inp.exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -242,45 +239,15 @@ export default function NvrModelShell({ model, priceSource }: {
                     <td style={{ color }}>{fB(r.ebit)}</td>
                     <td>{fB(r.ni)}</td>
                     <td style={{ color: "var(--purple)" }}>{fB(r.fcf)}</td>
-                    <td style={{ color: "var(--accent)" }}>{fB(r.pvFcf)}</td>
+                    <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={8} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(inp.termG)} · WACC={fPct(inp.wacc)} · {f1(M.gordon)}× FCF · {fPct(M.tvWeight)} of EV
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={8} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value (PV FCF + PV TV)</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
-          <div className="bridge-card">
-            <div className="section-label">Value Bridge → Per Share</div>
-            {[
-              ["Enterprise value (PV FCF + PV TV)", fB(M.ev), "var(--text-1)"],
-              ["(+) Net cash, Sep 30, 2026", fM(model.netCash), "var(--green)"],
-              ["(=) Intrinsic equity value", fB(M.equity), "var(--accent)"],
-              ["(−) PV of cash spent on buybacks", fB(M.holder.pvBuybacks), "var(--red)"],
-              ["Equity left for remaining holders", fB(M.holder.holderEquity), "var(--accent)"],
-              [`÷ Diluted shares left in ${last.year}`, fSh(last.sharesEnd), "var(--text-2)"],
-              ["Intrinsic value / share", fUsd(M.perShare), color],
-              ["Current price", fUsd(model.currentPrice), "var(--text-3)"],
-              ["Implied upside / (downside)", `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`, upCol],
-              ["10-yr implied CAGR", fSign(M.impliedCAGR), upCol],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={last.year} wacc={inp.wacc} currentPrice={model.currentPrice} color={color}
+            note="All FCF buys back stock at the exit P/E, so you are paid through a bigger slice of the company. Interest is left out of earnings, so net cash is added once, in year 10." />
         </div>
       )}
 
@@ -288,16 +255,15 @@ export default function NvrModelShell({ model, priceSource }: {
       {tab === "buybacks" && (
         <div>
           <p style={{ fontSize: 12, color: "var(--text-2)", maxWidth: 720, marginBottom: 16, lineHeight: 1.6 }}>
-            All free cash flow buys back stock, so remaining holders are paid through a bigger slice of the company. The DCF takes the
-            cash spent ({fB(M.holder.pvBuybacks)} in today&apos;s money) out of equity value, then divides by the {fSh(last.sharesEnd)} shares left.
-            The return at the bottom of this tab is a cross-check that skips the DCF: year-10 EPS at a {model.exitPE}× exit multiple.
+            All free cash flow buys back stock, so remaining holders are paid through a bigger slice of the company. Each year&apos;s
+            repurchases are made at the {inp.exitPE}× exit P/E plus net cash per share, the same terms used for the {last.year} price.
             The stock trades at {f1(ttmPE)}× trailing EPS today.
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14, marginBottom: 22 }}>
             <SegmentChart title="EPS" years={M.rows.map(r => r.year)} unit="$" series={[{ label: "EPS", data: M.rows.map(r => r.eps), color: C.purple }]} />
             <SegmentChart title="Diluted shares at year-end (millions)" years={M.rows.map(r => r.year)} unit="M" series={[{ label: "Shares", data: M.rows.map(r => r.sharesEnd * 1000), color: accent }]} />
           </div>
-          <div className="section-label">Repurchases at {f1(inp.buybackPE)}× model-year EPS — {caseName}</div>
+          <div className="section-label">Repurchases at {inp.exitPE}× model-year EPS plus net cash — {caseName}</div>
           <div style={{ overflowX: "auto" }}>
             <table className="data-table">
               <thead>
@@ -323,21 +289,6 @@ export default function NvrModelShell({ model, priceSource }: {
               </tbody>
             </table>
           </div>
-          <div className="bridge-card">
-            <div className="section-label">Exit Multiple → Return</div>
-            {[
-              [`${last.year}E EPS`, fUsd(last.eps), "var(--purple)"],
-              [`× Exit multiple`, `${model.exitPE}×`, "var(--text-2)"],
-              [`Price at end of ${last.year}`, fUsd(M.exitPrice), "var(--text-1)"],
-              ["Current price", fUsd(model.currentPrice), "var(--text-3)"],
-              ["10-yr CAGR", fSign(M.buybackCAGR), "var(--purple)"],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
         </div>
       )}
 
@@ -345,25 +296,18 @@ export default function NvrModelShell({ model, priceSource }: {
       {tab === "sensitivity" && (
         <div>
           <ReturnGrid
-            title="10-yr CAGR (DCF): Gross margin × growth" corner="Growth ↓ / Gross margin →"
+            title="10-yr CAGR: Gross margin × growth" corner="Growth ↓ / Gross margin →"
             note="Other inputs follow the sliders. Green clears the 20% hurdle, blue is 12% or more, amber 9–12%, red below 9%."
             cols={[0.16, 0.18, 0.20, 0.22, 0.25]} rows={[0.02, 0.03, 0.04, 0.05, 0.06]}
             cell={(revGrowth, grossMargin) => runNvrDCF(model, { ...inp, revGrowth, grossMargin }).impliedCAGR}
             colSel={inp.grossMargin} rowSel={inp.revGrowth} colFmt={fPct} rowFmt={fPct} color={color}
           />
           <ReturnGrid
-            title="10-yr CAGR (DCF): WACC × terminal growth" corner="Terminal g ↓ / WACC →"
-            note={`${fPct(inp.grossMargin)} gross margin, ${fPct(inp.revGrowth)} growth.`}
-            cols={[0.08, 0.085, 0.09, 0.095, 0.10]} rows={[0.02, 0.025, 0.03, 0.035, 0.04]}
-            cell={(termG, wacc) => runNvrDCF(model, { ...inp, termG, wacc }).impliedCAGR}
-            colSel={inp.wacc} rowSel={inp.termG} colFmt={fPct} rowFmt={fPct} color={color}
-          />
-          <ReturnGrid
-            title="10-yr CAGR (exit multiple): Gross margin × buyback P/E" corner="Buyback P/E ↓ / Gross margin →"
-            note={`Cheaper repurchases retire more shares. The exit multiple stays at ${model.exitPE}×.`}
-            cols={[0.16, 0.18, 0.20, 0.22, 0.25]} rows={[10, 12.5, 15, 17.5, 20]}
-            cell={(buybackPE, grossMargin) => runNvrDCF(model, { ...inp, buybackPE, grossMargin }).buybackCAGR}
-            colSel={inp.grossMargin} rowSel={inp.buybackPE} colFmt={fPct} rowFmt={n => f1(n) + "×"} color={color}
+            title="10-yr CAGR: Gross margin × exit P/E" corner="Exit P/E ↓ / Gross margin →"
+            note="The exit P/E also prices the buybacks, so a higher multiple retires fewer shares."
+            cols={[0.16, 0.18, 0.20, 0.22, 0.25]} rows={[10, 12, 15, 18, 20]}
+            cell={(exitPE, grossMargin) => runNvrDCF(model, { ...inp, exitPE, grossMargin }).impliedCAGR}
+            colSel={inp.grossMargin} rowSel={inp.exitPE} colFmt={fPct} rowFmt={n => n + "×"} color={color}
           />
 
           <div className="section-label">Three Gross Margins, Other Inputs at Defaults</div>
@@ -376,7 +320,7 @@ export default function NvrModelShell({ model, priceSource }: {
                   <div className="sc-card-label" style={{ color: mt.color }}>{cap(s)} · {fPct(model.scenarios[s].grossMargin)} GM</div>
                   <div className="sc-card-value" style={{ color: mt.color }}>{fUsd(r.perShare)}</div>
                   <div className="sc-card-updown" style={{ color: "var(--text-2)" }}>{r.updown > 0 ? "+" : ""}{f1(r.updown)}% vs {fUsd(model.currentPrice)}</div>
-                  <div className="sc-card-stat">10-yr CAGR: {fPct(r.impliedCAGR)} (DCF) · {fPct(r.buybackCAGR)} (exit multiple)</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fPct(r.impliedCAGR)}</div>
                   <div className="sc-card-stat">{r.rows[9].year}E EPS: {fUsd(r.rows[9].eps)}</div>
                   <div className="sc-card-stat">{model.scenarios[s].note}</div>
                 </div>
@@ -393,7 +337,7 @@ export default function NvrModelShell({ model, priceSource }: {
             {
               title: "Operating", color: "var(--accent)",
               rows: [
-                ["Revenue growth", `${fPct(model.revGrowth)} a year for 10 years, then ${fPct(model.termGrowth)}`],
+                ["Revenue growth", `${fPct(model.revGrowth)} a year for 10 years`],
                 ["SG&A", `${fM(model.baseSga)} trailing, growing at the same rate as revenue, so it stays ${fPct(sgaRatio)} of revenue (5.9% in FY2025)`],
                 ["Gross margin", SCENARIOS.map(s => fPct(model.scenarios[s].grossMargin)).join(" / ") + " (bear/base/bull), reached in year 1 and held flat"],
                 ["Why 20%", "Mid-cycle: 20.4% average for 2002–25 and 18.3% for 2009–20. The 22–26% of 2021–24 is treated as boom over-earning"],
@@ -407,18 +351,18 @@ export default function NvrModelShell({ model, priceSource }: {
               rows: [
                 ["FCF / net income", `${fPct(model.fcfConversion)}. For 2017–25, operating cash flow less capex and stock comp was 88% of net income`],
                 ["Without the stock comp deduction", "About 94%. Stock comp is deducted because it is paid in new shares"],
-                ["Buybacks", `100% of FCF, at ${model.buybackPE}× the model year's EPS (beginning-of-year shares)`],
-                ["Exit multiple", `${model.exitPE}×, used only in the exit-multiple cross-check. Trailing P/E today is ${f1(ttmPE)}×`],
+                ["Buybacks", `100% of FCF, at the exit P/E × the model year's EPS, plus net cash per share (beginning-of-year shares)`],
+                ["Exit P/E", `${model.exitPE}×, a cyclical multiple. It prices the buybacks and the year-10 shares. Trailing P/E today is ${f1(ttmPE)}×`],
               ],
             },
             {
               title: "Valuation", color: "var(--amber)",
               rows: [
                 ["Default WACC", fPct(model.waccDefault)],
-                ["Implied CAGR", "(Value per share × (1 + WACC)^10 ÷ price)^(1/10) − 1"],
+                ["Implied CAGR", "(Year-10 price ÷ today's price)^(1/10) − 1"],
                 ["Share count", `${fSh(model.sharesOut)}: 2,644,276 outstanding plus 120,265 of option dilution`],
                 ["Net cash", `${fM(model.netCash)}: $1,125M cash less $908M senior notes`],
-                ["Interest", "Left out of earnings, because net cash is added to value directly"],
+                ["Interest", "Left out of earnings, because net cash is added in year 10"],
                 ["Not modeled", "A housing downturn. The path is smooth, while actual gross margin fell to 12.6% in 2008"],
                 ["Sources", "NVR Q4 2025 and Q3 2026 earnings releases, 10-Ks, SEC company facts"],
                 ["Model last updated", model.lastUpdated],
@@ -440,7 +384,7 @@ export default function NvrModelShell({ model, priceSource }: {
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice ·
-        Value/share = (Σ PV FCF + PV terminal + net cash − PV of buyback cash) ÷ year-10 diluted shares ·
+        Value/share = (year-10 earnings × exit P/E + net cash) ÷ year-10 diluted shares, discounted at WACC ·
         Updated {model.lastUpdated}
       </div>
     </div>

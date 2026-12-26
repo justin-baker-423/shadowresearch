@@ -1,7 +1,8 @@
 "use client"
 import { useState, useMemo } from "react"
 import type { ModelConfig, Scenario } from "@/lib/models"
-import { runDCF, buildSensitivity } from "@/lib/dcf-engine"
+import { runDCF } from "@/lib/dcf-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<Scenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -10,7 +11,6 @@ const SC_COLORS: Record<Scenario, { color: string; dim: string }> = {
 }
 
 function f1(n: number) { return n.toFixed(1) }
-function f2(n: number) { return n.toFixed(2) }
 function fPct(n: number) { return f1(n * 100) + "%" }
 function fB(n: number) { return "$" + f1(n) + "B" }
 function fM(n: number) { return "$" + Math.round(n * 1000) + "M" }
@@ -47,11 +47,10 @@ export default function CelsiusModelShell({
 }) {
   const [sc,    setSc]    = useState<Scenario>("base")
   const [wacc,  setWacc]  = useState(model.waccDefault)
-  const [termG, setTermG] = useState(model.termGrowth)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [tab,   setTab]   = useState<"model" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runDCF(model, sc, wacc, termG), [model, sc, wacc, termG])
-  const SENS = useMemo(() => buildSensitivity(model, sc),    [model, sc])
+  const M    = useMemo(() => runDCF(model, sc, wacc, exitPE), [model, sc, wacc, exitPE])
 
   const scColors = SC_COLORS[sc]
   const accent   = model.accentColor ?? "#2BD9A5"
@@ -72,18 +71,7 @@ export default function CelsiusModelShell({
       sub:   `from $${model.currentPrice} today`,
       color: upCol,
     },
-    {
-      label: "Enterprise Value",
-      value: fB(M.ev),
-      sub:   `PV FCFs ${fB(M.sumPvFcf)} · PV TV ${fB(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   "Terminal value weight",
-      color: "var(--amber)",
-    },
+    ...exitKpis(M.exit, M.rows[9].year),
     {
       label: "2035E Revenue",
       value: fB(M.rows[9].rev),
@@ -126,10 +114,7 @@ export default function CelsiusModelShell({
         <div className="model-subline">
           Gross margin ~50% · Normalized FY2025 op. margin 18.6% (ex $327.5M one-time termination fees) ·{" "}
           Op. margin = (Op. margin − {fPct(model.sbcHaircut)} SBC) × (1 − {fPct(model.taxRate)} tax) ·{" "}
-          {model.buybackPE
-            ? `100% FCF buybacks at ${model.buybackPE}× owner earnings (~${fPct(1 / model.buybackPE)}/yr)`
-            : `${fPct(model.buybackRate)}/yr share reduction`
-          } · WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+          100% FCF buybacks at the exit P/E · WACC {fPct(wacc)} · Exit P/E {exitPE}×
         </div>
       </div>
 
@@ -162,17 +147,7 @@ export default function CelsiusModelShell({
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>1.5%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         <div className="control-group">
           <div className="section-label">View</div>
@@ -213,7 +188,7 @@ export default function CelsiusModelShell({
                   <th>FCF Margin</th>
                   <th>FCF</th>
                   <th>Shares Out</th>
-                  <th>PV of FCF</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -232,56 +207,17 @@ export default function CelsiusModelShell({
                       <td style={{ color: "var(--text-2)" }}>{fPct(r.fcfM)}</td>
                       <td>{fB(r.fcf)}</td>
                       <td style={{ color: "var(--text-2)" }}>{f1(r.shares * 1000)}M</td>
-                      <td style={{ color: "var(--accent)" }}>{fB(r.pvFcf)}</td>
+                      <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={7} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={7} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* EV bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {[
-              ["Enterprise Value",                   fB(M.ev),                                             "var(--text-1)"],
-              ["(−) Net debt (FY2025A)",              "−$0.3B",                                             "var(--red)"   ],
-              ["Equity Value",                        fB(M.equity),                                         "var(--accent)"],
-              ["(−) PV of cash spent on buybacks",    fB(M.holder.pvBuybacks),                              "var(--red)"   ],
-              ["Equity left for remaining holders",   fB(M.holder.holderEquity),                            "var(--accent)"],
-              ["÷ Shares left after buybacks, 2035E", f1(M.rows[9].shares * 1000) + "M",                    "var(--text-2)"],
-              ["Intrinsic Value / Share",             fShare(M.perShare),                                   scColors.color ],
-              ["Current price reference",             `$${model.currentPrice}`,                             "var(--text-3)"],
-              ["Implied upside / (downside)",         `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,         upCol          ],
-              ["10-yr implied CAGR",                  `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol ],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10, paddingTop: 8, borderTop: "1px solid rgba(37,43,59,0.9)" }}>
-              Net debt = $399M unrestricted cash − $700M term loan − $25M contingent consideration = −$326M.
-              $141M restricted cash excluded (contractually pledged to distributor termination settlements).
-              <br />
-              Shares: 256.9M common + 22.0M Series A converts + 11.3M Series B converts + 4.4M options/RSUs = 294.6M fully diluted.
-              Preferred treated as equity (not debt) per Note 14: most likely settlement is conversion to common stock.
-              <br />
-              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company.
-            </div>
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note="All FCF buys back stock at the exit P/E, so you are paid through a bigger slice of the company. Net cash or debt today is carried to year 10 and counted there once." />
 
           {/* Debt paydown waterfall */}
           {waterfall.length > 0 && (
@@ -331,7 +267,7 @@ export default function CelsiusModelShell({
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              2032–2035: Phase 2 (terminal approach)
+              2032–2035: Phase 2
             </div>
             <span style={{ fontSize: 11, color: scColors.color }}>★ = mid-period milestone year</span>
           </div>
@@ -343,69 +279,16 @@ export default function CelsiusModelShell({
       ══════════════════════════════════════════════════════════ */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / Share ($) — {sc.charAt(0).toUpperCase() + sc.slice(1)} Revenue & Margin Profile
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = terminal growth · Columns = WACC · Highlighted = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{ color: Math.abs(tg - termG) < 0.001 ? scColors.color : "var(--text-2)", fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400 }}>
-                      {fPct(tg)}
-                    </td>
-                    {SENS.waccs.map((w, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(tg - termG) < 0.001
-                      const ratio = val / model.currentPrice
-                      const cls = ratio >= 1.3 ? "sens-cell-green" : ratio >= 1.0 ? "sens-cell-accent" : ratio >= 0.7 ? "sens-cell-amber" : "sens-cell-red"
-                      return (
-                        <td key={w} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
-                          ${val}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc}
+            run={(s, pe) => runDCF(model, s, wacc, pe).exit} />
 
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal Growth
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as Scenario[]).map(s => {
-              const m2 = runDCF(model, s, model.waccDefault, model.termGrowth)
+              const m2 = runDCF(model, s, model.waccDefault, model.exitPE)
               const mt = SC_COLORS[s]
               return (
                 <div key={s} className="sc-card" style={{ background: mt.dim + "88", border: `1px solid ${mt.color}44` }}>
@@ -416,7 +299,7 @@ export default function CelsiusModelShell({
                   </div>
                   <div className="sc-card-stat">2035E Rev: {fB(m2.rows[9].rev)}</div>
                   <div className="sc-card-stat">2035E FCF Margin: {fPct(m2.rows[9].fcfM)}</div>
-                  <div className="sc-card-stat">EV: {fB(m2.ev)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                 </div>
               )
             })}
@@ -501,19 +384,11 @@ export default function CelsiusModelShell({
               ["Restricted cash (excluded)", "$141M — contractually pledged to distributor termination settlements; not available for operations"],
               ["Term loan", "$700M — 5-year facility used to fund Alani Nu cash consideration"],
               ["Contingent consideration", "$25M — earnout tied to Alani Nu performance milestones"],
-              ["Net debt (model input)", "$399M − $700M − $25M = −$326M (subtracted from EV in bridge)"],
+              ["Net debt (model input)", "$399M − $700M − $25M = −$326M (carried to year 10 and subtracted there)"],
               ["FCF priority", "1) Preferred dividends (~$37.6M/yr) · 2) Term loan paydown · 3) Residual for buybacks/dividends"],
-              ...(model.buybackPE
-                ? [
-                    ["Buyback method", "100% of annual FCF returned as share repurchases"],
-                    ["Repurchase price", `${model.buybackPE}× current-year owner earnings per share`],
-                    ["Implied annual reduction", `~${fPct(1 / model.buybackPE)}/yr (shares ÷ ${model.buybackPE} retired each year)`],
-                  ]
-                : [
-                    ["Buyback rate", fPct(model.buybackRate) + "/yr modeled share count reduction"],
-                  ]
-              ),
-              ["2035E shares", f1(runDCF(model, "base", model.waccDefault, model.termGrowth).rows[9].shares * 1000) + "M (base case)"],
+              ["Buyback method", "100% of annual FCF returned as share repurchases"],
+              ["Repurchase price", "Exit P/E × that year's owner earnings, less net debt, per share"],
+              ["2035E shares", f1(runDCF(model, "base", model.waccDefault, model.exitPE).rows[9].shares * 1000) + "M (base case)"],
             ].map(([k, v]) => (
               <div key={k} className="assumption-row">
                 <div className="assumption-key">{k}</div>
@@ -527,8 +402,7 @@ export default function CelsiusModelShell({
             <div className="assumption-card-title" style={{ color: "var(--amber)" }}>Valuation</div>
             {[
               ["Default WACC", fPct(model.waccDefault)],
-              ["Default terminal growth", fPct(model.termGrowth)],
-              ["Gordon multiple (defaults)", f2((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
+              ["Exit P/E", `${model.exitPE}× year-10 earnings`],
               ["Current price reference", `$${model.currentPrice}/share`],
               ["Market cap (approx)", `$${f1(model.currentPrice * model.sharesOut)}B`],
               ["Currency", "USD"],
@@ -547,7 +421,7 @@ export default function CelsiusModelShell({
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · All figures USD ·
         Owner earnings = (Op. margin − {fPct(model.sbcHaircut)} SBC) × (1 − {fPct(model.taxRate)} tax) ·
-        {model.buybackPE ? `100% FCF buybacks at ${model.buybackPE}× owner earnings` : `${model.buybackRate * 100}%/yr share reduction`} ·
+        100% FCF buybacks at the exit P/E ·
         Preferred stock treated as equity per Note 14 (FY2025 10-K) ·
         Updated {model.lastUpdated}
       </div>

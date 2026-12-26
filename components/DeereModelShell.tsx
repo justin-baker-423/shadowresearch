@@ -4,10 +4,8 @@ import type { DeereModelConfig, Scenario } from "@/lib/deere-models"
 import {
   runDeereDCF,
   buildDeereSensitivity,
-  SENS_SUB_PCTS,
-  SENS_WACCS,
-  PE_EXIT_MULTIPLE,
 } from "@/lib/deere-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<Scenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -31,11 +29,11 @@ export default function DeereModelShell({
   const [sc,       setSc]       = useState<Scenario>("base")
   const [subPct10, setSubPct10] = useState(model.subPctDefault)
   const [wacc,     setWacc]     = useState(model.waccDefault)
-  const [termG,    setTermG]    = useState(model.termGrowth)
+  const [exitPE,    setExitPE]    = useState(model.exitPE)
   const [tab,      setTab]      = useState<"model" | "capital" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runDeereDCF(model, sc, subPct10, wacc, termG),    [model, sc, subPct10, wacc, termG])
-  const SENS = useMemo(() => buildDeereSensitivity(model, sc, termG),          [model, sc, termG])
+  const M    = useMemo(() => runDeereDCF(model, sc, subPct10, wacc, exitPE),    [model, sc, subPct10, wacc, exitPE])
+  const SENS = useMemo(() => buildDeereSensitivity(model, sc, wacc),            [model, sc, wacc])
 
   const scColors = SC_COLORS[sc]
   const accent   = model.accentColor ?? "var(--accent)"
@@ -54,27 +52,22 @@ export default function DeereModelShell({
   const kpis = [
     {
       label: "Intrinsic Value / Share",
-      value: fShare(M.intrinsicPerShare),
+      value: fShare(M.perShare),
       sub:   `vs $${model.currentPrice} · ${M.updown > 0 ? "+" : ""}${f1(M.updown)}% implied`,
       color: upCol,
     },
     {
       label: "10-Yr Implied CAGR",
       value: `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,
-      sub:   `from $${model.currentPrice} to ${fShare(M.intrinsicPerShare)} · WACC-accreted`,
+      sub:   `from $${model.currentPrice} today · dividends included`,
       color: upCol,
     },
+    exitKpis(M.exit, M.rows[9].year)[0],
     {
-      label: "Avg Dividend Yield",
-      value: fPct(M.avgDivYield15xPE),
-      sub:   `${PE_EXIT_MULTIPLE}× P/E price: $${Math.round(PE_EXIT_MULTIPLE * M.rows[0].eps)} → ${fShare(M.peExitPrice)} · display only`,
+      label: "Dividend Yield",
+      value: fPct(M.rows[0].divPerShare / model.currentPrice),
+      sub:   `${M.rows[0].year}E ${fPrice(M.rows[0].divPerShare)}/sh · already in the CAGR`,
       color: accent,
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   `PV(NI) ${fB(M.pvSum)} · PV(TV) ${fB(M.pvTerminal)}`,
-      color: "var(--amber)",
     },
     {
       label: "2035E Net Income",
@@ -128,7 +121,7 @@ export default function DeereModelShell({
         <div className="model-subline">
           Ag Cycle + Mix-Shift engine · FCF = Net Income (EO D&amp;A ≈ EO capex) ·
           Year 1 anchored to FY2026E guidance · FS interest scales with FS book ·
-          WACC {fPct(wacc)} · Terminal g {fPct(termG)} · Sub% target {fPct(subPct10)}
+          WACC {fPct(wacc)} · Exit P/E {exitPE}× · Sub% target {fPct(subPct10)}
         </div>
       </div>
 
@@ -176,18 +169,7 @@ export default function DeereModelShell({
           </div>
         </div>
 
-        {/* terminal growth */}
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>1%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} />
 
         {/* tabs */}
         <div className="control-group">
@@ -236,12 +218,11 @@ export default function DeereModelShell({
                   <th>Pre-Tax</th>
                   <th>Net Income</th>
                   <th>EPS</th>
-                  <th>PV(NI)</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
                 {M.rows.map((r, i) => {
-                  const isGuided = r.year === 2026
                   const isCycle  = r.year === 2029  // approximate peak
                   return (
                     <tr
@@ -269,53 +250,18 @@ export default function DeereModelShell({
                       </td>
                       <td style={{ color: "var(--text-2)" }}>${f2(r.eps)}</td>
                       <td style={{ color: "var(--accent)" }}>
-                        {isGuided
-                          ? <><span style={{ color: scColors.color }}>†</span> {fB(r.pv)}</>
-                          : fB(r.pv)
-                        }
+                        {fPrice(r.priceAtPE)}
                       </td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={9} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple on FY2035E NI
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTerminal)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={9} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>
-                    Enterprise Value (Σ PV(NI) + PV(TV))
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.enterpriseValue)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* equity bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {[
-              ["Enterprise Value",                      fB(M.enterpriseValue),                             "var(--text-1)"],
-              ["(−) Consolidated net debt (FY2025A)",   `($${model.netDebt}B)`,                            "var(--red)"   ],
-              ["  · Total debt ($63.9B) − Cash/Secs ($9.7B)",   "−",                                      "var(--text-3)"],
-              ["  · − Financing receivables ($51.4B)",           "−",                                      "var(--text-3)"],
-              ["Equity Value",                          fB(M.equityValue),                                 "var(--accent)"],
-              ["÷ Diluted shares (FY2025A base)",       `${Math.round(model.sharesOut * 1000)}M`,          "var(--text-2)"],
-              ["Intrinsic Value / Share",               fShare(M.intrinsicPerShare),                       scColors.color ],
-              ["Current price reference",               `$${model.currentPrice}`,                          "var(--text-3)"],
-              ["Implied upside / (downside)",           `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,     upCol          ],
-              ["10-yr implied CAGR",                    `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note="Earnings are after interest, so net debt is not subtracted again. Earnings left after dividends and buybacks stay in cash and are added in year 10." />
 
           <div className="phase-legend">
             <div className="phase-item">
@@ -328,7 +274,7 @@ export default function DeereModelShell({
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              FY2031–2035: Terminal approach · sub% ramp completes FY2034
+              FY2031–2035: Sub% ramp completes FY2034
             </div>
             <span style={{ fontSize: 11, color: scColors.color }}>★ = approximate cycle peak year</span>
           </div>
@@ -355,7 +301,7 @@ export default function DeereModelShell({
             <span style={{ color: "var(--text-3)" }}> (buyback capacity)</span>
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Buyback rate {fPct(model.scenarios[sc].buybackRate)}/yr applied to shares outstanding · Implied cost at {PE_EXIT_MULTIPLE}× P/E vs FCF surplus confirms feasibility
+            Buyback rate {fPct(model.scenarios[sc].buybackRate)}/yr applied to shares outstanding · Bought at the {exitPE}× exit P/E · FCF surplus left over stays in cash
           </div>
 
           <div style={{ overflowX: "auto" }}>
@@ -378,7 +324,7 @@ export default function DeereModelShell({
                 {M.rows.map(r => {
                   const payout     = r.totalDiv / r.netIncome
                   const surplusCol = r.fcfSurplus > 0 ? "var(--green)" : "var(--text-3)"
-                  const buybackAffordable = r.impliedBuybackCost <= r.fcfSurplus
+                  const buybackAffordable = r.buybackCost <= r.fcfSurplus
                   return (
                     <tr key={r.year}>
                       <td>{r.year}</td>
@@ -395,7 +341,7 @@ export default function DeereModelShell({
                         {r.sharesBoughtBack > 0 ? f1(r.sharesBoughtBack * 1000) : "—"}
                       </td>
                       <td style={{ color: buybackAffordable ? "var(--text-2)" : "var(--amber)", fontSize: 11 }}>
-                        {r.impliedBuybackCost > 0 ? fB(r.impliedBuybackCost) : "—"}
+                        {r.buybackCost > 0 ? fB(r.buybackCost) : "—"}
                       </td>
                       <td style={{ color: "var(--purple)" }}>{f1(r.shares * 1000)}</td>
                       <td style={{ color: "var(--text-2)" }}>${f2(r.eps)}</td>
@@ -449,25 +395,25 @@ export default function DeereModelShell({
       {tab === "sensitivity" && (
         <div>
           <div className="section-label">
-            Intrinsic Value / Share ($) — Sub% Year 10 × WACC — {sc.charAt(0).toUpperCase() + sc.slice(1)} Scenario
+            Intrinsic Value / Share ($) — Sub% Year 10 × Exit P/E — {sc.charAt(0).toUpperCase() + sc.slice(1)} Scenario
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = subscription mix target at FY2034E · Columns = WACC · Terminal growth held at {fPct(termG)} · Highlighted = current sliders
+            Rows = subscription mix target at FY2034E · Columns = exit P/E · WACC held at {fPct(wacc)} · Highlighted = current sliders
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="sens-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left" }}>Sub% ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
+                  <th style={{ textAlign: "left" }}>Sub% ↓ / Exit P/E →</th>
+                  {SENS.exitPEs.map(w => (
                     <th
                       key={w}
                       style={{
-                        color:      Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)",
-                        fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400,
+                        color:      w === exitPE ? scColors.color : "var(--text-3)",
+                        fontWeight: w === exitPE ? 700 : 400,
                       }}
                     >
-                      {fPct(w)}
+                      {w}×
                     </th>
                   ))}
                 </tr>
@@ -483,9 +429,9 @@ export default function DeereModelShell({
                     >
                       {fPct(sp)}
                     </td>
-                    {SENS.waccs.map((w, ci) => {
+                    {SENS.exitPEs.map((w, ci) => {
                       const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(sp - subPct10) < 0.001
+                      const sel = w === exitPE && Math.abs(sp - subPct10) < 0.001
                       const cls = sensColor(val)
                       return (
                         <td
@@ -517,26 +463,29 @@ export default function DeereModelShell({
             ))}
           </div>
 
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc} marginTop={28}
+            run={(s, pe) => runDeereDCF(model, s, subPct10, wacc, pe).exit} />
+
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal Growth / {fPct(model.subPctDefault)} Sub% Target
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E / {fPct(model.subPctDefault)} Sub% Target
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as Scenario[]).map(s => {
-              const m2 = runDeereDCF(model, s, model.subPctDefault, model.waccDefault, model.termGrowth)
+              const m2 = runDeereDCF(model, s, model.subPctDefault, model.waccDefault, model.exitPE)
               const mt = SC_COLORS[s]
               return (
                 <div key={s} className="sc-card" style={{ background: mt.dim + "88", border: `1px solid ${mt.color}44` }}>
                   <div className="sc-card-label" style={{ color: mt.color }}>
                     {s.charAt(0).toUpperCase() + s.slice(1)} Case
                   </div>
-                  <div className="sc-card-value" style={{ color: mt.color }}>{fShare(m2.intrinsicPerShare)}</div>
+                  <div className="sc-card-value" style={{ color: mt.color }}>{fShare(m2.perShare)}</div>
                   <div className="sc-card-updown" style={{ color: "var(--text-2)" }}>
                     {m2.updown > 0 ? "+" : ""}{f1(m2.updown)}% vs ${model.currentPrice}
                   </div>
                   <div className="sc-card-stat">2035E NI: {fB(m2.rows[9].netIncome)}</div>
                   <div className="sc-card-stat">2035E EPS: ${f2(m2.rows[9].eps)}</div>
-                  <div className="sc-card-stat">EV: {fB(m2.enterpriseValue)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                   <div className="sc-card-stat">Div FY2035E: ${f2(m2.rows[9].divPerShare)}/shr</div>
                 </div>
               )
@@ -595,8 +544,7 @@ export default function DeereModelShell({
               color: "var(--purple)",
               rows: [
                 ["Default WACC",                fPct(model.waccDefault)],
-                ["Default terminal growth",     fPct(model.termGrowth)],
-                ["Gordon multiple (defaults)",  f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
                 ["Consolidated net debt",       `$${model.netDebt}B — total debt $63.9B − cash/secs $9.7B − fin. receivables $51.4B`],
                 ["FS net debt netting",         "FS debt self-funded by fin. receivables; equity value = EO earnings power"],
                 ["Shares (base)",               `${Math.round(model.sharesOut * 1000)}M diluted (FY2025A 271.7M; est. ~267.1M at FY2026E start)`],

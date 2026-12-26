@@ -4,19 +4,18 @@
 //  Standard earnings DCF (all internal math in EUR, output per-ADR USD):
 //
 //    earnings(t)   = rev(t) × niMargin(t)            [net income, group share]
-//    PV(earnings)  = Σ earnings(t) / (1+wacc)^t
-//    TV            = earnings(10) × (1+g)/(wacc−g)
-//    earningsValue = PV(earnings) + PV(TV)           [EV-like, EUR]
-//    equity        = earningsValue + netCash          [+ net cash / − debt]
+//    dividend(t)   = trailing dividend, grown with earnings
+//    retained cash = Σ (earnings − dividends)         [no buybacks]
+//    price(10)     = (earnings(10) × exit P/E + retained cash) ÷ shares
 //
-//    perOrdinaryEur = equity / sharesOut
-//    perAdrUsd      = perOrdinaryEur × fx / adrPerShare
-//
-//  perShare (the headline) is the per-ADR USD value, so it compares
-//  directly to the live LVMUY price.
+//  Earnings are after interest, so today's net debt is not subtracted
+//  again. See exit-value.ts. Every per-share figure in the result is per
+//  ADR in USD (€ per ordinary × fx ÷ adrPerShare), so it compares directly
+//  to the live LVMUY price.
 // ─────────────────────────────────────────────────────────────────
 
 import type { LvmhModelConfig, LvmhScenario } from "./lvmh-models"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface LvmhRow {
   year:      number
@@ -24,101 +23,69 @@ export interface LvmhRow {
   revGrowth: number
   niM:       number
   earnings:  number   // €B net income, group share
-  pvEarn:    number   // €B
+  epsAdr:    number   // $ per ADR
+  dpsAdr:    number   // $ per ADR
+  netCash:   number   // €B retained since today, year-end
+  priceAtPE:   number   // year-end share price at the exit P/E
 }
 
 export interface LvmhResult {
-  rows:          LvmhRow[]
-  sumPvEarn:     number   // €B
-  pvTv:          number   // €B
-  earningsValue: number   // €B  (PV earnings + PV TV)
-  netCash:       number   // €B
-  equity:        number   // €B  intrinsic equity value
-  perOrdinaryEur: number  // € per ordinary share
-  perShare:      number   // $ per ADR  ← headline, compares to LVMUY price
-  gordon:        number
-  tvWeight:      number
-  updown:        number   // % vs current ADR price
-  impliedCAGR:   number   // 10-yr CAGR off the ADR value
-  divYieldAdr:   number   // trailing dividend yield on the ADR
+  rows:        LvmhRow[]
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
+  updown:      number   // % vs current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function runLvmhDCF(
   model: LvmhModelConfig,
   sc:    LvmhScenario,
   wacc:  number,
-  termG: number,
+  exitPE: number,
   fx:    number,        // EUR→USD
 ): LvmhResult {
-  const { baseRevenue, netCash, sharesOut, adrPerShare,
+  const { baseRevenue, baseEarnings, sharesOut, adrPerShare,
           currentPrice, dps } = model
   const { revGrowth, niMargin } = model.scenarios[sc]
 
-  let rev = baseRevenue
+  const perAdr = fx / adrPerShare   // € per ordinary share → $ per ADR
+
+  let rev     = baseRevenue
+  let netCash = 0
   const rows: LvmhRow[] = []
 
   for (let i = 0; i < 10; i++) {
     rev = rev * (1 + revGrowth[i])
     const niM      = niMargin[i]
     const earnings = rev * niM
+    const divs     = dps * sharesOut * earnings / baseEarnings
+    netCash += earnings - divs
     rows.push({
       year:      2026 + i,
       rev,
       revGrowth: revGrowth[i],
       niM,
       earnings,
-      pvEarn:    earnings / Math.pow(1 + wacc, i + 1),
+      epsAdr:    earnings / sharesOut * perAdr,
+      dpsAdr:    divs / sharesOut * perAdr,
+      netCash,
+      priceAtPE: sharePrice(exitPE, earnings, netCash, sharesOut) * perAdr,
     })
   }
 
-  const lastEarn  = rows[9].earnings
-  const gordon    = (1 + termG) / (wacc - termG)
-  const tv        = lastEarn * gordon
-  const pvTv      = tv / Math.pow(1 + wacc, 10)
-  const sumPvEarn = rows.reduce((s, r) => s + r.pvEarn, 0)
-
-  const earningsValue = sumPvEarn + pvTv
-  const equity        = earningsValue + netCash
-
-  const perOrdinaryEur = equity / sharesOut
-  const perShare       = (perOrdinaryEur * fx) / adrPerShare   // USD per ADR
-
-  const fvYear10    = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = Math.pow(fvYear10 / currentPrice, 0.1) - 1
-  const divYieldAdr = (dps * fx / adrPerShare) / currentPrice
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].earnings * perAdr,
+    lastEarnings:  rows[9].earnings * perAdr,
+    endingShares:  sharesOut,
+    endingNetCash: netCash * perAdr,
+    dps:           rows.map(r => r.dpsAdr),
+  })
 
   return {
-    rows,
-    sumPvEarn,
-    pvTv,
-    earningsValue,
-    netCash,
-    equity,
-    perOrdinaryEur,
-    perShare,
-    gordon,
-    tvWeight:    pvTv / earningsValue,
-    updown:      (perShare / currentPrice - 1) * 100,
-    impliedCAGR,
-    divYieldAdr,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
-}
-
-export interface LvmhSensResult {
-  waccs:  number[]
-  tgrows: number[]
-  grid:   number[][]   // per-ADR USD intrinsic value
-}
-
-export function buildLvmhSensitivity(
-  model: LvmhModelConfig,
-  sc:    LvmhScenario,
-  fx:    number,
-): LvmhSensResult {
-  const waccs  = [0.08, 0.09, 0.10, 0.11, 0.12]
-  const tgrows = [0.020, 0.025, 0.030, 0.035, 0.040]
-  const grid   = tgrows.map(tg =>
-    waccs.map(w => Math.round(runLvmhDCF(model, sc, w, tg, fx).perShare))
-  )
-  return { waccs, tgrows, grid }
 }

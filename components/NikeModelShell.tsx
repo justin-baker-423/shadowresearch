@@ -3,9 +3,9 @@ import { useState, useMemo } from "react"
 import type { NikeModelConfig } from "@/lib/nike-models"
 import {
   runNikeDCF,
-  buildNikeSensitivity,
   type NikeScenario,
 } from "@/lib/nike-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, fPrice, fReturn } from "@/components/ExitPeSections"
 
 // ── Formatters ────────────────────────────────────────────────────────
 function f1(n: number)    { return n.toFixed(1) }
@@ -35,23 +35,14 @@ export default function NikeModelShell({
 }) {
   const [sc,   setSc]   = useState<NikeScenario>("base")
   const [wacc, setWacc] = useState(model.waccDefault)
-  const [termG,setTermG]= useState(model.termGrowth)
+  const [exitPE,setExitPE]= useState(model.exitPE)
   const [tab,  setTab]  = useState<"model" | "capital" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runNikeDCF(model, sc, wacc, termG),    [model, sc, wacc, termG])
-  const SENS = useMemo(() => buildNikeSensitivity(model, sc),        [model, sc])
+  const M    = useMemo(() => runNikeDCF(model, sc, wacc, exitPE),    [model, sc, wacc, exitPE])
 
   const scC    = SC_COLORS[sc]
   const upCol  = M.updown > 0 ? "var(--green)" : "var(--red)"
   const accent = model.accentColor ?? "var(--accent)"
-
-  function sensColor(val: number) {
-    const ratio = val / model.currentPrice
-    if (ratio >= 1.3) return "sens-cell-green"
-    if (ratio >= 1.0) return "sens-cell-accent"
-    if (ratio >= 0.7) return "sens-cell-amber"
-    return "sens-cell-red"
-  }
 
   // ── KPI strip ────────────────────────────────────────────────────────
   const lastRow = M.rows[9]
@@ -65,15 +56,10 @@ export default function NikeModelShell({
     {
       label: "10-Yr Implied CAGR",
       value: `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,
-      sub:   `from $${model.currentPrice} → ${fShare(M.perShare)} · WACC-accreted`,
+      sub:   `from $${model.currentPrice} today · dividends included`,
       color: upCol,
     },
-    {
-      label: "Enterprise Value",
-      value: fB(M.ev),
-      sub:   `PV(FCF) ${fB(M.sumPvFcf)} · PV(TV) ${fB(M.pvTv)} · TV ${f1(M.tvWeight * 100)}%`,
-      color: "var(--accent)",
-    },
+    ...exitKpis(M.exit, M.rows[9].year),
     {
       label: "FY2035E Revenue",
       value: fB(lastRow.totalRev),
@@ -102,12 +88,6 @@ export default function NikeModelShell({
       label: "FY2035E Shares Out",
       value: fM(lastRow.shares),
       sub:   `−${f1((1 - lastRow.shares / model.sharesOut) * 100)}% vs today via buybacks`,
-      color: "var(--purple)",
-    },
-    {
-      label: "Avg Dividend Yield",
-      value: fPct(M.avgDivYield),
-      sub:   `10-yr avg DPS ÷ illustrative price path · display only`,
       color: "var(--purple)",
     },
   ]
@@ -172,18 +152,7 @@ export default function NikeModelShell({
           </div>
         </div>
 
-        {/* Terminal Growth */}
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={4} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: scC.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>1.5%</span><span>4%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scC.color} />
 
         {/* Tabs */}
         <div className="control-group">
@@ -254,7 +223,7 @@ export default function NikeModelShell({
                   <th>CapEx</th>
                   <th>WC Δ</th>
                   <th>FCF</th>
-                  <th>PV(FCF)</th>
+                  <th>Price at {exitPE}× P/E</th>
                 </tr>
               </thead>
               <tbody>
@@ -289,57 +258,17 @@ export default function NikeModelShell({
                         {r.wcDelta >= 0 ? "+" : ""}{fB(r.wcDelta)}
                       </td>
                       <td style={{ fontWeight: 600, color: "var(--green)" }}>{fB(r.fcf)}</td>
-                      <td style={{ color: "var(--accent)" }}>{fB(r.pvFcf)}</td>
+                      <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={13} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple on FY2035E FCF
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={13} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>
-                    Enterprise Value (Σ PV(FCF) + PV(TV))
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
-          {/* EV → Per-Share Bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {[
-              ["Enterprise Value",                  fB(M.ev),                                                     "var(--text-1)"],
-              ["Σ PV(FCF) explicit 10-year",        fB(M.sumPvFcf),                                               "var(--text-2)"],
-              ["PV(Terminal Value)",                 fB(M.pvTv),                                                   "var(--text-2)"],
-              ["TV as % of EV",                      f1(M.tvWeight * 100) + "% · " + f1(M.gordon) + "× on FY35E FCF", "var(--amber)"],
-              [model.netCash >= 0 ? "(+) Net cash" : "(−) Net debt (FY2025A)", fB(Math.abs(model.netCash)),       model.netCash >= 0 ? "var(--green)" : "var(--red)"],
-              ["Equity Value",                       fB(M.equity),                                                 "var(--accent)"],
-              ["(−) PV of cash spent on buybacks",   fB(M.holder.pvBuybacks),                                      "var(--red)"   ],
-              ["(−) PV of dividends paid",           fB(M.holder.pvDividends),                                     "var(--red)"   ],
-              ["Equity left for remaining holders",  fB(M.holder.holderEquity),                                    "var(--accent)"],
-              ["÷ FY2035E diluted shares",           fM(lastRow.shares) + " (after buybacks)",                     "var(--text-2)"],
-              ["(+) PV of dividends you receive / share", `$${M.holder.pvDps.toFixed(2)}`,                          "var(--green)" ],
-              ["Intrinsic Value / Share",            fShare(M.perShare),                                           scC.color      ],
-              ["Current price reference",            `$${model.currentPrice}`,                                     "var(--text-3)"],
-              ["Implied upside / (downside)",        `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,                 upCol          ],
-              ["10-yr Implied CAGR",                 `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol         ],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-            <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 10 }}>
-              Cash spent on buybacks goes to the shareholders who sell, so it comes out before dividing by the smaller share count. You are paid through a bigger slice of the company. Dividends are counted once, as cash per share, so they are already in the CAGR.
-            </div>
-          </div>
+          {/* Value bridge */}
+          <ExitBridge exit={M.exit} year={M.rows[9].year} wacc={wacc} currentPrice={model.currentPrice} color={scC.color}
+            note="Earnings are NOPAT, so net debt is counted separately. FCF pays the dividend first, and the rest buys back stock at the exit P/E." />
 
           <div style={{ marginTop: 10, fontSize: 11, color: "var(--text-3)" }}>
             † FY2026E anchored to Q3 actuals + Q4 guidance (reported April 2026)
@@ -386,8 +315,6 @@ export default function NikeModelShell({
               </thead>
               <tbody>
                 {M.rows.map(r => {
-                  const cfg = model.scenarios[sc]
-                  const bprice = cfg.buybackPrice[r.year - 2026]
                   const coverageOk = r.fcfAfterDiv >= 0
                   const fcfYield = (r.fcf / (model.currentPrice * model.sharesOut)) * 100
                   return (
@@ -407,7 +334,7 @@ export default function NikeModelShell({
                       <td style={{ color: r.buybackCapacity > 0 ? "var(--accent)" : "var(--text-3)" }}>
                         {r.buybackCapacity > 0 ? fB(r.buybackCapacity) : "—"}
                       </td>
-                      <td style={{ color: "var(--text-3)", fontSize: 11 }}>${bprice}</td>
+                      <td style={{ color: "var(--text-3)", fontSize: 11 }}>{fPrice(r.buybackPrice)}</td>
                       <td style={{ color: "var(--purple)" }}>
                         {r.sharesRetired > 0.0005 ? f1(r.sharesRetired * 1000) + "M" : "—"}
                       </td>
@@ -441,7 +368,7 @@ export default function NikeModelShell({
               ["FY2026E dividend anchor",    "$1.64/share annual (4 × $0.41 quarterly, confirmed)"],
               ["Growth rate: FY2026–FY2028", "2% per annum (restrained — FCF barely covers dividend)"],
               ["Growth rate: FY2029+",        sc === "bear" ? "2% per annum (continued restraint)" : "10% per annum (FCF recovery funds acceleration)"],
-              ["Buyback mechanism",          "Residual FCF after dividends ÷ pre-set price path (illustrative)"],
+              ["Buyback mechanism",          "Residual FCF after dividends, at the exit P/E"],
               ["Balance sheet support",      `Nike net debt ~$1.5B, strong investment-grade credit — dividend covered through trough`],
               ["25-year streak",             "Nike has increased the annual dividend every year since 1999 — policy commitment"],
               ["Scenario description",       model.scenarios[sc].description],
@@ -460,77 +387,16 @@ export default function NikeModelShell({
           ════════════════════════════════════════════════════════════ */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / Share ($) — WACC × Terminal Growth — {sc.charAt(0).toUpperCase() + sc.slice(1)} Scenario
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = terminal growth rate · Columns = WACC · Highlighted cell = current sliders
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{
-                      color:      Math.abs(w - wacc) < 0.001 ? scC.color : "var(--text-3)",
-                      fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400,
-                    }}>
-                      {fPct(w)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{
-                      color:      Math.abs(tg - termG) < 0.001 ? scC.color : "var(--text-2)",
-                      fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400,
-                    }}>
-                      {fPct(tg)}
-                    </td>
-                    {SENS.waccs.map((w, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(tg - termG) < 0.001
-                      const cls = sensColor(val)
-                      return (
-                        <td
-                          key={w}
-                          className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: scC.color, color: scC.color } : {}}
-                        >
-                          ${val}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="sens-legend" style={{ marginTop: 12 }}>
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
+          <ExitReturnGrid exitPE={exitPE} defaultPE={model.exitPE} scenario={sc}
+            run={(s, pe) => runNikeDCF(model, s, wacc, pe).exit} />
 
           {/* All-scenario comparison at defaults */}
           <div className="section-label" style={{ marginTop: 28 }}>
-            All Three Scenarios at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal Growth
+            All Three Scenarios at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as NikeScenario[]).map(s => {
-              const m2 = runNikeDCF(model, s, model.waccDefault, model.termGrowth)
+              const m2 = runNikeDCF(model, s, model.waccDefault, model.exitPE)
               const mt = SC_COLORS[s]
               const lr = m2.rows[9]
               return (
@@ -543,7 +409,7 @@ export default function NikeModelShell({
                     {m2.updown > 0 ? "+" : ""}{f1(m2.updown)}% vs ${model.currentPrice}
                   </div>
                   <div className="sc-card-stat">CAGR: {m2.impliedCAGR > 0 ? "+" : ""}{f1(m2.impliedCAGR * 100)}%</div>
-                  <div className="sc-card-stat">EV: {fB(m2.ev)}</div>
+                  <div className="sc-card-stat">10-yr CAGR: {fReturn(m2.impliedCAGR)}</div>
                   <div className="sc-card-stat">FY35 Rev: {fB(lr.totalRev)}</div>
                   <div className="sc-card-stat">FY35 FCF: {fB(lr.fcf)}</div>
                   <div className="sc-card-stat">FY35 EBIT%: {fPct(lr.ebitMargin)}</div>
@@ -614,14 +480,13 @@ export default function NikeModelShell({
                 ["Working capital",          "Inventory drawdown = +$200–400M cash source FY2026-27 · reverses FY2028+ as restock begins"],
                 ["Dividend anchor",          "$1.64/share annual (confirmed Q1 FY2026) · 25-yr consecutive growth streak"],
                 ["Dividend growth",          "2%/yr through FY2028 (FCF tight) · then 10%/yr (bear: 2% throughout)"],
-                ["Buyback mechanism",        "Residual FCF after dividends · retired at pre-set illustrative price path"],
+                ["Buyback mechanism",        "Residual FCF after dividends, at the exit P/E"],
                 ["FY2026 FCF coverage",      "FCF ~$2.5B barely covers $2.43B dividend · effectively zero buybacks"],
                 ["Margin inflection (mgmt)", "Management guided gross margin expansion beginning Q2 FY2027 (Nov 2026)"],
                 ["Default WACC",             fPct(model.waccDefault) + " · consumer discretionary turnaround premium"],
-                ["Default terminal growth",  fPct(model.termGrowth)],
+                ["Exit P/E", `${model.exitPE}× year-10 earnings`],
                 ["Net debt",                 `$${Math.abs(model.netCash).toFixed(1)}B (cash ~$7.3B − debt ~$8.8B)`],
                 ["Shares outstanding",       `${Math.round(model.sharesOut * 1000)}M diluted · $18B buyback program (~$5–6B remaining authorization)`],
-                ["Buyback price note",       "Pre-set illustrative price path · not modeled at intrinsic value (avoids circularity)"],
                 ["Model last updated",       model.lastUpdated],
               ],
             },
@@ -644,7 +509,7 @@ export default function NikeModelShell({
         Two-segment DCF: Ex-China + Greater China · Explicit FCF bridge: NOPAT + D&amp;A − CapEx ± WC ·
         Structural assumptions: tariff headwind ~$1.5B and wholesale mix-shift treated as permanent ·
         Win Now portfolio reset assumed complete end CY2026 · China cleanup through FY2027 ·
-        Dividend buyback price path is illustrative · Updated {model.lastUpdated}
+        Buybacks are priced at the exit P/E · Updated {model.lastUpdated}
       </div>
     </div>
   )

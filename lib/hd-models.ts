@@ -13,6 +13,7 @@
 //  Fiscal year: ends early February each year
 // ─────────────────────────────────────────────────────────────────
 
+import { STANDARD_EXIT_PE } from "./exit-value"
 export type Scenario = "bear" | "base" | "bull"
 
 export interface HDScenario {
@@ -42,10 +43,9 @@ export interface HDModelConfig {
   capexRate:       number   // Capex as % of revenue (~2.5% guidance)
   dps0:            number   // current annual dividend ($ per share; $2.33 × 4)
   buybackTrigger:  number   // net debt / EBITDA below which buybacks resume
-  buybackPE:       number   // assumed P/E for share retirement price
 
   waccDefault:  number
-  termGrowth:   number
+  exitPE:       number   // P/E in year 10; also prices any buybacks
   accentColor:  string
 
   scenarios: Record<Scenario, HDScenario>
@@ -71,10 +71,9 @@ const HD: HDModelConfig = {
   capexRate:       0.025,    // Capex ≈ 2.5% of sales (management target)
   dps0:            9.32,     // $2.33/quarter × 4 — current annual rate
   buybackTrigger:  1.5,      // resume buybacks when net debt/EBITDA < 1.5×
-  buybackPE:       20,       // assumed P/E multiple for share retirement
 
   waccDefault: 0.085,
-  termGrowth:  0.025,
+  exitPE:       STANDARD_EXIT_PE,
   accentColor: "#f96302",    // Home Depot orange
 
   scenarios: {

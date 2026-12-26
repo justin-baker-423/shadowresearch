@@ -11,19 +11,19 @@
 //                          refinanced at maturity (EO is ~net-cash;
 //                          FS debt is self-funded by fin. receivables)
 //    3. Dividends         — grow at scenario divGrowthRate
-//    4. FCF surplus       — available for buybacks
+//    4. Buybacks          — scenario buybackRate, priced at the exit P/E
+//    5. Earnings left over stay in cash
 //
-//  Total return CAGR = 15× P/E exit on FY2035E EPS
-//    + reinvested dividends compounded at EPS growth rate,
-//    vs today's entry price.  Each year's div reinvested at
-//    15×EPSᵢ; FV at exit = divᵢ × (EPS₁₀/EPSᵢ).
+//  Value: dividends + (year-10 NI × exit P/E + retained cash) ÷ ending
+//  shares (exit-value.ts). NI is after interest, so net debt is not
+//  subtracted again.
 // ─────────────────────────────────────────────────────────────────
 
 import type { DeereModelConfig, Scenario } from "./deere-models"
 import { gmFromSubPct } from "./deere-models"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 const RD_PCT        = 0.05  // R&D as % of equipment sales (FY2025A ≈4.5%, held at 5%)
-export const PE_EXIT_MULTIPLE = 15  // terminal P/E for total return CAGR
 
 export interface DeereDCFRow {
   year:             number
@@ -46,25 +46,19 @@ export interface DeereDCFRow {
   eps:              number  // $/share
   divPerShare:      number  // $/share
   totalDiv:         number  // $B
-  fcfSurplus:       number  // $B (NI − dividends ≥ 0; available for buybacks)
-  impliedBuybackCost: number  // $B (sharesBoughtBack × 15 × eps)
-  pv:               number  // PV of NI at WACC
+  fcfSurplus:       number  // $B (NI − dividends; pays for buybacks, the rest is kept)
+  buybackPrice:     number  // $/share
+  buybackCost:      number  // $B
+  netCash:          number  // $B retained since today, year-end
+  priceAtPE:   number   // year-end share price at the exit P/E
 }
 
 export interface DeereDCFResult {
-  rows:               DeereDCFRow[]
-  terminalValue:      number  // $B (Gordon growth on Year 10 NI)
-  pvTerminal:         number  // $B
-  pvSum:              number  // $B (Σ PV(NI) years 1–10)
-  enterpriseValue:    number  // $B
-  equityValue:        number  // $B (EV − consolidated net debt)
-  intrinsicPerShare:  number  // $/share (DCF fair value)
-  impliedCAGR:        number  // WACC-accreted CAGR: intrinsic × (1+WACC)^10 vs entry price
-  peExitPrice:        number  // 15× FY2035E EPS (display only — not used in valuation)
-  avgDivYield15xPE:   number  // avg annual div yield using 15× P/E as share price (display only)
-  updown:             number  // % upside/(downside) vs DCF intrinsic
-  gordon:             number  // terminal multiple
-  tvWeight:           number  // terminal value / enterprise value
+  rows:        DeereDCFRow[]
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
+  updown:      number   // % vs current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
 }
 
 export function runDeereDCF(
@@ -72,7 +66,7 @@ export function runDeereDCF(
   scenario:   Scenario,
   subPct10:   number,   // Year 10 subscription target (slider value)
   wacc:       number,
-  termGrowth: number,
+  exitPE:     number,
 ): DeereDCFResult {
   const s = model.scenarios[scenario]
   const rows: DeereDCFRow[] = []
@@ -81,6 +75,7 @@ export function runDeereDCF(
   let fsRev       = model.y1FsRev
   let shares      = model.sharesOut
   let divPerShare = model.divPerShare
+  let netCash     = 0
 
   for (let i = 0; i < 10; i++) {
     const year = model.baseYear + 1 + i  // FY2026 .. FY2035
@@ -133,73 +128,50 @@ export function runDeereDCF(
       divPerShare = divPerShare * (1 + s.divGrowthRate)
     }
     const totalDiv   = divPerShare * shares
-    // FCF surplus available for buybacks (priority 4) — shown for reference;
-    // actual buyback is driven by the fixed scenario buybackRate, not this figure
-    const fcfSurplus = Math.max(0, netIncome - totalDiv)
+    const fcfSurplus = netIncome - totalDiv
 
-    // Implied buyback cost at 15× P/E (context: is FCF surplus sufficient?)
-    const impliedBuybackCost = sharesBoughtBack * PE_EXIT_MULTIPLE * eps
-
-    // PV of net income
-    const pv = netIncome / Math.pow(1 + wacc, i + 1)
+    // The scheduled reduction is bought at the exit P/E; the rest stays in cash
+    const buybackPrice = sharePrice(exitPE, netIncome, netCash, sharesStart)
+    const buybackCost  = sharesBoughtBack * buybackPrice
+    netCash += fcfSurplus - buybackCost
 
     rows.push({
       year, equipRev, subRev, fsRev, otherRev, totalRev,
       subPct, gmPct, grossProfit, rd, sga, interestExp, otherOpEx,
       preTaxIncome, netIncome, shares, sharesBoughtBack, eps,
-      divPerShare, totalDiv, fcfSurplus, impliedBuybackCost, pv,
+      divPerShare, totalDiv, fcfSurplus, buybackPrice, buybackCost, netCash,
+      priceAtPE: sharePrice(exitPE, netIncome, netCash, shares),
     })
   }
 
-  // Terminal value: Gordon Growth Model on Year 10 NI
-  const lastNI        = rows[9].netIncome
-  const gordon        = (1 + termGrowth) / (wacc - termGrowth)
-  const terminalValue = lastNI * (1 + termGrowth) / (wacc - termGrowth)
-  const pvTerminal    = terminalValue / Math.pow(1 + wacc, 10)
-  const pvSum         = rows.reduce((acc, r) => acc + r.pv, 0)
-
-  const enterpriseValue   = pvSum + pvTerminal
-  const equityValue       = enterpriseValue - model.netDebt
-  const intrinsicPerShare = equityValue / model.sharesOut
-
-  // ── WACC-accreted CAGR (DCF basis) ───────────────────────────────
-  // Intrinsic value accretes at WACC going forward; investor earns that
-  // compound return if buying at today's price.
-  const fvYear10    = intrinsicPerShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = Math.pow(Math.max(0.01, fvYear10) / model.currentPrice, 0.1) - 1
-
-  // ── 15× P/E dividend yield (display only — does not affect valuation) ─
-  // Average annual dividend yield over the 10-year period, using 15× EPS
-  // as the share price proxy. Illustrates income return on a "normalized"
-  // P/E entry, independent of the DCF intrinsic value.
-  const peExitPrice      = PE_EXIT_MULTIPLE * rows[9].eps
-  const avgDivYield15xPE = rows.reduce((sum, r) => {
-    return sum + r.divPerShare / (PE_EXIT_MULTIPLE * r.eps)
-  }, 0) / rows.length
-
-  const updown   = (intrinsicPerShare / model.currentPrice - 1) * 100
-  const tvWeight = pvTerminal / enterpriseValue
+  const exit = exitValue({
+    exitPE, wacc, currentPrice: model.currentPrice, sharesOut: model.sharesOut,
+    firstEarnings: rows[0].netIncome,
+    lastEarnings:  rows[9].netIncome,
+    endingShares:  shares,
+    endingNetCash: netCash,
+    dps:           rows.map(r => r.divPerShare),
+  })
 
   return {
-    rows, terminalValue, pvTerminal, pvSum, enterpriseValue, equityValue,
-    intrinsicPerShare, impliedCAGR, peExitPrice, avgDivYield15xPE, updown, gordon, tvWeight,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
 }
 
-// ── Sensitivity grid: Sub% Year 10 (rows) × WACC (cols) ─────────
+// ── Sensitivity grid: Sub% Year 10 (rows) × exit P/E (cols) → value ──
 export const SENS_SUB_PCTS = [0.05, 0.08, 0.11, 0.14, 0.17, 0.20, 0.25]
-export const SENS_WACCS    = [0.07, 0.08, 0.09, 0.10, 0.11, 0.12]
+export const SENS_EXIT_PES = [10, 12, 15, 18, 20]
 
 export function buildDeereSensitivity(
-  model:      DeereModelConfig,
-  scenario:   Scenario,
-  termGrowth: number,
-): { subPcts: number[]; waccs: number[]; grid: number[][] } {
+  model:    DeereModelConfig,
+  scenario: Scenario,
+  wacc:     number,
+): { subPcts: number[]; exitPEs: number[]; grid: number[][] } {
   const grid = SENS_SUB_PCTS.map(sp =>
-    SENS_WACCS.map(w => {
-      const r = runDeereDCF(model, scenario, sp, w, termGrowth)
-      return Math.round(r.intrinsicPerShare)
-    })
+    SENS_EXIT_PES.map(pe => Math.round(runDeereDCF(model, scenario, sp, wacc, pe).perShare))
   )
-  return { subPcts: SENS_SUB_PCTS, waccs: SENS_WACCS, grid }
+  return { subPcts: SENS_SUB_PCTS, exitPEs: SENS_EXIT_PES, grid }
 }

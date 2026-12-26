@@ -4,7 +4,7 @@ import { useState } from "react"
 import { usePathname } from "next/navigation"
 type SidebarEntry = {
   slug: string; ticker: string; name: string; sector: string
-  accentColor?: string; cagr?: number; extraInfo?: string
+  accentColor?: string; cagr?: number
 }
 
 export const STALWART_MAPS = [
@@ -121,7 +121,7 @@ export default function Sidebar({ models }: { models: SidebarEntry[] }) {
                 color: m.cagr >= 0 ? 'var(--green)' : 'var(--red)',
                 fontVariantNumeric: 'tabular-nums',
               }}>
-                {m.cagr >= 0 ? '+' : ''}{(m.cagr * 100).toFixed(1)}% CAGR{m.extraInfo ? ` ${m.extraInfo}` : ''}
+                {m.cagr >= 0 ? '+' : ''}{(m.cagr * 100).toFixed(1)}% CAGR
               </span>
             )}
           </Link>

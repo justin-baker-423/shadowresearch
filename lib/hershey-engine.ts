@@ -1,25 +1,22 @@
 // ─────────────────────────────────────────────────────────────────
 //  hershey-engine.ts  —  Pure calculation, no React.
 //
-//  Two parallel tracks per forecast year:
+//  EBIT = rev × opMargin
+//  NI   = (EBIT − net interest) × (1 − tax)
+//  EPS  = NI / shares
+//  DPS  = prevDPS × (1 + EPS growth)
+//  Earnings not paid out stay in net cash (Σ NI − dividends).
 //
-//    Valuation (unlevered)            Income / dividend (levered)
-//    ────────────────────            ───────────────────────────
-//    EBIT  = rev × opMargin          interest = net interest (flat)
-//    NOPAT = EBIT × (1 − tax)        pretax   = EBIT − interest
-//    PV    = NOPAT / (1+w)^t         NI       = pretax × (1 − tax)
-//                                    EPS      = NI / shares
-//                                    DPS      = prevDPS × (1 + EPS growth)
-//
-//    EV     = Σ PV(NOPAT) + PV(TV)        TV = NOPAT₁₀ × (1+g)/(w−g)
-//    Equity = EV − net debt
-//    perShare = Equity / shares
+//  Value: dividends + (year-10 NI × exit P/E + retained cash) ÷ shares
+//  (exit-value.ts). NI is after interest, so today's debt is not
+//  subtracted again.
 //
 //  Shares are held flat (no buyback assumption — keeping it simple).
 //  Gross profit is carried only as a display line.
 // ─────────────────────────────────────────────────────────────────
 
 import type { HersheyModelConfig, HersheyScenario } from "./hershey-models"
+import { exitValue, sharePrice, type ExitValue } from "./exit-value"
 
 export interface HersheyRow {
   year:      number
@@ -29,29 +26,21 @@ export interface HersheyRow {
   gross:     number   // $B gross profit
   opM:       number
   ebit:      number   // $B operating income
-  nopat:     number   // $B unlevered after-tax (valuation flow)
-  pvNopat:   number   // $B
   ni:        number   // $B net income (levered)
   eps:       number   // $/share
   dps:       number   // $/share
   divGrowth: number
   payout:    number   // dps / eps
+  netCash:   number   // $B retained since today, year-end
+  priceAtPE:   number   // year-end share price at the exit P/E
 }
 
 export interface HersheyResult {
   rows:        HersheyRow[]
-  sumPvNopat:  number   // $B
-  pvTv:        number   // $B
-  ev:          number   // $B
-  netDebt:     number   // $B
-  equity:      number   // $B intrinsic equity value
-  perShare:    number   // $ intrinsic value / share  ← headline
-  gordon:      number
-  tvWeight:    number
+  exit:        ExitValue   // year-10 P/E, price and per-share build-up
+  perShare:    number   // dividends and exit price discounted at WACC
   updown:      number   // % vs current price
-  impliedCAGR: number   // 10-yr CAGR off current price
-  divYieldFwd: number   // 2026E DPS / current price
-  divYieldTtm: number   // current DPS / current price
+  impliedCAGR: number   // yearly return over 10 years, dividends included
   baseEps:     number   // normalized FY base EPS (the dividend-growth seed)
 }
 
@@ -59,9 +48,9 @@ export function runHersheyDCF(
   model: HersheyModelConfig,
   sc:    HersheyScenario,
   wacc:  number,
-  termG: number,
+  exitPE: number,
 ): HersheyResult {
-  const { baseRevenue, netDebt, netInterest, sharesOut, dps0,
+  const { baseRevenue, netInterest, sharesOut, dps0,
           taxRate, currentPrice } = model
   const { revGrowth, grossMargin, opMargin } = model.scenarios[sc]
 
@@ -74,6 +63,7 @@ export function runHersheyDCF(
   const rows: HersheyRow[] = []
   let prevEps = baseEps
   let prevDps = dps0
+  let netCash = 0
 
   for (let i = 0; i < 10; i++) {
     const year  = 2026 + i
@@ -81,11 +71,6 @@ export function runHersheyDCF(
     const gross = rev * grossMargin
     const ebit  = rev * opMargin
 
-    // Valuation track (unlevered)
-    const nopat   = ebit * (1 - taxRate)
-    const pvNopat = nopat / Math.pow(1 + wacc, i + 1)
-
-    // Income track (levered)
     const ni  = (ebit - netInterest) * (1 - taxRate)
     const eps = ni / sharesOut
 
@@ -94,56 +79,33 @@ export function runHersheyDCF(
     const divGrowth = prevDps > 0 ? (dps - prevDps) / prevDps : 0
     const payout    = eps > 0 ? dps / eps : 0
 
+    netCash += ni - dps * sharesOut
+
     rows.push({
       year, rev, revGrowth, grossM: grossMargin, gross,
-      opM: opMargin, ebit, nopat, pvNopat,
-      ni, eps, dps, divGrowth, payout,
+      opM: opMargin, ebit,
+      ni, eps, dps, divGrowth, payout, netCash,
+      priceAtPE: sharePrice(exitPE, ni, netCash, sharesOut),
     })
 
     prevEps = eps
     prevDps = dps
   }
 
-  const lastNopat = rows[9].nopat
-  const gordon    = (1 + termG) / (wacc - termG)
-  const tv        = lastNopat * gordon
-  const pvTv      = tv / Math.pow(1 + wacc, 10)
-  const sumPvNopat = rows.reduce((s, r) => s + r.pvNopat, 0)
-
-  const ev       = sumPvNopat + pvTv
-  const equity   = ev - netDebt
-  const perShare = equity / sharesOut
-
-  const fvYear10    = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = perShare > 0 && currentPrice > 0
-    ? Math.pow(fvYear10 / currentPrice, 0.1) - 1
-    : 0
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].ni,
+    lastEarnings:  rows[9].ni,
+    endingShares:  sharesOut,
+    endingNetCash: netCash,
+    dps:           rows.map(r => r.dps),
+  })
 
   return {
-    rows, sumPvNopat, pvTv, ev, netDebt, equity, perShare, gordon,
-    tvWeight:    ev > 0 ? pvTv / ev : 0,
-    updown:      (perShare / currentPrice - 1) * 100,
-    impliedCAGR,
-    divYieldFwd: rows[0].dps / currentPrice,
-    divYieldTtm: dps0 / currentPrice,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
     baseEps,
   }
-}
-
-export interface HersheySensResult {
-  waccs:  number[]
-  tgrows: number[]
-  grid:   number[][]   // [termG row][wacc col] → per-share value
-}
-
-export function buildHersheySensitivity(
-  model: HersheyModelConfig,
-  sc:    HersheyScenario,
-): HersheySensResult {
-  const waccs  = [0.08, 0.09, 0.10, 0.11, 0.12]
-  const tgrows = [0.020, 0.025, 0.030, 0.035, 0.040]
-  const grid   = tgrows.map(tg =>
-    waccs.map(w => Math.round(runHersheyDCF(model, sc, w, tg).perShare)),
-  )
-  return { waccs, tgrows, grid }
 }

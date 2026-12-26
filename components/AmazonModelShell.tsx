@@ -2,7 +2,9 @@
 import { useState, useMemo } from "react"
 import type { AmazonModelConfig, AmazonScenario, StakeBasis, OtherBetsMode } from "@/lib/amazon-models"
 import { runAmazonSotp, buildAmazonSensitivity } from "@/lib/amazon-engine"
+import type { PieceValue } from "@/lib/amazon-engine"
 import { SegmentChart, C } from "@/components/AmazonCharts"
+import { ExitPeSlider, ExitBridge, ExitReturnGrid, exitKpis } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<AmazonScenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -42,6 +44,7 @@ export default function AmazonModelShell({ model, priceSource }: {
   const S0 = model.scenarios.base
   const [sc,     setSc]     = useState<AmazonScenario>("base")
   const [wacc,   setWacc]   = useState(model.waccDefault)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [adsM,   setAdsM]   = useState(S0.adsMargin)
   const [kept,   setKept]   = useState(S0.commerceKept)
   const [s2c,    setS2c]    = useState(S0.commerceS2C)
@@ -49,7 +52,6 @@ export default function AmazonModelShell({ model, priceSource }: {
   const [basis,  setBasis]  = useState<StakeBasis>("pct15")
   const [obMode, setObMode] = useState<OtherBetsMode>("fade")
   const [tab,    setTab]    = useState<Tab>("sotp")
-  const termG = model.termGrowth
 
   const pickScenario = (s: AmazonScenario) => {
     const S = model.scenarios[s]
@@ -61,8 +63,8 @@ export default function AmazonModelShell({ model, priceSource }: {
     adsMargin: adsM, commerceKept: kept, commerceS2C: s2c, warehouseAutoEnd: whAuto,
     stakeBasis: basis, otherBetsMode: obMode,
   }), [adsM, kept, s2c, whAuto, basis, obMode])
-  const M    = useMemo(() => runAmazonSotp(model, sc, wacc, termG, ov), [model, sc, wacc, termG, ov])
-  const SENS = useMemo(() => buildAmazonSensitivity(model, sc, termG, ov), [model, sc, termG, ov])
+  const M    = useMemo(() => runAmazonSotp(model, sc, wacc, exitPE, ov), [model, sc, wacc, exitPE, ov])
+  const SENS = useMemo(() => buildAmazonSensitivity(model, sc, wacc, ov), [model, sc, wacc, ov])
 
   const scColors  = SC_COLORS[sc]
   const accent    = model.accentColor ?? "var(--accent)"
@@ -80,30 +82,33 @@ export default function AmazonModelShell({ model, priceSource }: {
     { label: `${f0(model.hurdle * 100)}%-Hurdle Buy Price`, value: fUsd2(M.hurdlePrice),
       sub: `${M.hurdlePrice >= model.currentPrice ? "Above" : "Below"} today's $${model.currentPrice.toFixed(2)}`,
       color: M.hurdlePrice >= model.currentPrice ? "var(--green)" : "var(--amber)" },
-    { label: "SOTP Equity Value", value: fUsdB(M.equity),
-      sub: `vs market cap ${fUsdB(M.marketCap)} · ${model.sharesOut}B diluted shares`, color: scColors.color },
-    { label: "AWS Enterprise Value", value: fUsdB(M.aws.ev),
-      sub: `${f0((M.aws.ev / M.equity) * 100)}% of equity · ${f1(M.aws.evToIC)}× end-2026 capital`, color: accent },
-    { label: "Market-Implied AWS EV", value: fUsdB(M.impliedAwsEV),
-      sub: "today's price, less the other pieces at model value", color: M.impliedAwsEV < M.aws.ev ? "var(--green)" : "var(--amber)" },
+    ...exitKpis(M.exit, model.lastYear),
+    { label: `AWS Value in ${model.lastYear}`, value: fUsdB(M.aws.value),
+      sub: `${f0((M.aws.value / M.value2036) * 100)}% of Amazon's ${model.lastYear} value`, color: accent },
   ]
 
-  const bridge = [
-    { label: "AWS",                v: M.aws.ev,      col: C.orange,
+  const debtLeft: PieceValue = {
+    nopat: 0, cash: -M.netDebt, value: -M.netDebt, pv: -M.netDebt / Math.pow(1 + wacc, 10),
+  }
+  const stakePiece: PieceValue = {
+    nopat: 0, cash: M.stake.value2036, value: M.stake.value2036, pv: M.stake.value2036 / Math.pow(1 + wacc, 10),
+  }
+  const pieces: { label: string; p: PieceValue; col: string; note: string }[] = [
+    { label: "AWS",                p: M.aws,         col: C.orange,
       note: "Rate base: blended ROIC × capital in service; revenue from last year's net capex" },
-    { label: "Advertising",        v: M.ads.ev,      col: C.purple,
+    { label: "Advertising",        p: M.ads,         col: C.purple,
       note: `${fPct(adsM)} margin on all "Advertising services" · growth ${fPct(model.ads.growthStart)} → ${fPct(model.ads.growthEnd)} · ${fPct(model.ads.reinvestRate)} reinvested` },
-    { label: "Commerce",           v: M.commerce.ev, col: C.green,
+    { label: "Commerce",           p: M.commerce,    col: C.green,
       note: `Margin ${fPct2(M.commerce.baseMargin)} → ${fPct2(M.commerce.rows[9].margin)} (automation + leverage) · ${s2c.toFixed(1)}× sales-to-capital` },
-    { label: "Anthropic stake",    v: M.stake.value, col: "#d97757",
-      note: `${STAKE_LABELS[basis]} · ANT ${M.stake.antScenario} case ${fUsd2(M.stake.antPerShare)}/sh, equity ${fUsdB(M.stake.antEquity)} · no tax haircut` },
-    { label: "Other bets",         v: M.otherBets,   col: C.red,
-      note: obMode === "fade" ? `−PV of after-tax Leo + Zoox spend: $${model.otherBets.annualCost}B/yr to ${model.otherBets.flatThrough}, fading to 0 by ${model.otherBets.zeroBy}`
-                              : `Perpetual: −$${model.otherBets.annualCost}B × (1 − tax) ÷ WACC` },
-    { label: "Net debt",           v: -M.netDebt,    col: C.red,
+    { label: "Anthropic stake",    p: stakePiece,    col: "#d97757",
+      note: `${STAKE_LABELS[basis]} · ${fUsdB(M.stake.value)} today (ANT ${M.stake.antScenario} case) growing ${f0(M.stake.growth * 100)}% a year · no exit P/E, no tax haircut` },
+    { label: "Other bets",         p: M.otherBets,   col: C.red,
+      note: obMode === "fade" ? `After-tax Leo + Zoox spend: $${model.otherBets.annualCost}B/yr to ${model.otherBets.flatThrough}, fading to 0 by ${model.otherBets.zeroBy}`
+                              : `After-tax Leo + Zoox spend: $${model.otherBets.annualCost}B every year, so it also lowers ${model.lastYear} profit` },
+    { label: "Net debt today",     p: debtLeft,      col: C.red,
       note: `$${model.debt.toFixed(1)}B total debt face value − $${model.cash.toFixed(1)}B cash & securities (9/30/26) · leases excluded` },
   ]
-  const maxAbs = Math.max(...bridge.map(b => Math.abs(b.v)))
+  const maxAbs = Math.max(...pieces.map(b => Math.abs(b.p.value)))
 
   return (
     <div>
@@ -111,7 +116,7 @@ export default function AmazonModelShell({ model, priceSource }: {
       <div className="model-header">
         <div className="model-header-row">
           <div className="model-ticker-badge" style={{ background: accent, color: "#111" }}>{model.ticker}</div>
-          <div className="model-header-label">{model.name} · {model.exchange} · Sum-of-the-Parts DCF</div>
+          <div className="model-header-label">{model.name} · {model.exchange} · Sum of the Parts</div>
         </div>
         <div className="model-subline">
           AWS + Advertising + Commerce + Anthropic stake − Other bets − Net debt · valued as of end-{model.baseYear} ·{" "}
@@ -123,7 +128,7 @@ export default function AmazonModelShell({ model, priceSource }: {
           )}
         </div>
         <div className="model-subline">
-          One WACC {fPct(wacc)} for every segment · {fPct(termG)} terminal growth, terminal new capital earns WACC (TV = NOPAT₂₀₃₇ ÷ WACC) ·{" "}
+          {model.lastYear} price = {exitPE}× operating profit after tax + net cash + Anthropic stake · discounted at {fPct(wacc)} WACC ·{" "}
           {fPct(model.taxRate)} tax
         </div>
         <div className="model-subline">{cap(sc)} case = {A.label}</div>
@@ -139,6 +144,7 @@ export default function AmazonModelShell({ model, priceSource }: {
             ))}
           </div>
         </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} width={150} />
         <Slider label={`WACC: ${fPct(wacc)}`}                         min={8}  max={12} step={0.5} value={wacc}   set={setWacc}   color={scColors.color} />
         <Slider label={`Ad margin: ${fPct(adsM)}`}                    min={30} max={55} step={1}   value={adsM}   set={setAdsM}   color={scColors.color} />
         <Slider label={`Commerce savings kept: ${f0(kept * 100)}%`}   min={0}  max={100} step={5}  value={kept}   set={setKept}   color={scColors.color} />
@@ -194,24 +200,27 @@ export default function AmazonModelShell({ model, priceSource }: {
               <thead>
                 <tr>
                   <th style={{ textAlign: "left" }}>Piece</th>
-                  <th style={{ textAlign: "left", width: "30%" }}></th>
-                  <th>Value</th><th>$ / share</th><th>% of equity</th>
+                  <th style={{ textAlign: "left", width: "12%" }}></th>
+                  <th>{model.lastYear} NOPAT</th><th>× {exitPE}</th><th>+ Cash to {model.lastYear}</th><th>= {model.lastYear} value</th><th>Value today</th><th>$ / share today</th>
                   <th style={{ textAlign: "left" }}>How</th>
                 </tr>
               </thead>
               <tbody>
-                {bridge.map(b => (
+                {pieces.map(b => (
                   <tr key={b.label}>
-                    <td style={{ textAlign: "left", color: b.v < 0 ? "var(--red)" : b.col, fontWeight: 600, whiteSpace: "nowrap" }}>
-                      {b.v < 0 ? "(−) " : ""}{b.label}
+                    <td style={{ textAlign: "left", color: b.p.value < 0 ? "var(--red)" : b.col, fontWeight: 600, whiteSpace: "nowrap" }}>
+                      {b.p.value < 0 ? "(−) " : ""}{b.label}
                     </td>
                     <td style={{ textAlign: "left" }}>
-                      <div style={{ height: 10, width: `${(Math.abs(b.v) / maxAbs) * 100}%`, background: b.col, opacity: b.v < 0 ? 0.55 : 0.8, borderRadius: 2 }} />
+                      <div style={{ height: 10, width: `${(Math.abs(b.p.value) / maxAbs) * 100}%`, background: b.col, opacity: b.p.value < 0 ? 0.55 : 0.8, borderRadius: 2 }} />
                     </td>
-                    <td>{fUsdB(b.v)}</td>
-                    <td>{fUsd2(b.v / model.sharesOut)}</td>
-                    <td style={{ color: "var(--text-2)" }}>{fPct(b.v / M.equity)}</td>
-                    <td style={{ textAlign: "left", color: "var(--text-3)", fontSize: 11 }}>{b.note}</td>
+                    <td style={{ color: "var(--text-2)" }}>{b.p.nopat ? fUsdB(b.p.nopat) : "–"}</td>
+                    <td style={{ color: "var(--text-2)" }}>{b.p.nopat ? fUsdB(exitPE * b.p.nopat) : "–"}</td>
+                    <td style={{ color: "var(--text-2)" }}>{fUsdB(b.p.cash)}</td>
+                    <td>{fUsdB(b.p.value)}</td>
+                    <td>{fUsdB(b.p.pv)}</td>
+                    <td>{fUsd2(b.p.pv / model.sharesOut)}</td>
+                    <td style={{ textAlign: "left", color: "var(--text-3)", fontSize: 11, minWidth: 240 }}>{b.note}</td>
                   </tr>
                 ))}
               </tbody>
@@ -219,37 +228,27 @@ export default function AmazonModelShell({ model, priceSource }: {
                 <tr className="ev-row">
                   <td style={{ textAlign: "left", color: scColors.color, fontWeight: 700 }}>Equity value</td>
                   <td />
+                  <td>{fUsdB(M.exit.exitEps * model.sharesOut)}</td>
+                  <td>{fUsdB(exitPE * M.exit.exitEps * model.sharesOut)}</td>
+                  <td>{fUsdB(M.exit.exitCashPerShare * model.sharesOut)}</td>
+                  <td style={{ color: scColors.color, fontWeight: 700 }}>{fUsdB(M.value2036)}</td>
                   <td style={{ color: scColors.color, fontWeight: 700 }}>{fUsdB(M.equity)}</td>
                   <td style={{ color: scColors.color, fontWeight: 700, fontSize: 14 }}>{fUsd2(M.perShare)}</td>
-                  <td>100%</td>
                   <td style={{ textAlign: "left", color: "var(--text-3)", fontSize: 11 }}>÷ {model.sharesOut}B diluted shares (Q3 2026) · book value not added</td>
                 </tr>
               </tfoot>
             </table>
           </div>
 
-          <div className="bridge-card">
-            <div className="section-label">Verdict</div>
-            {[
-              ["Intrinsic value / share",          fUsd2(M.perShare),                          scColors.color],
-              ["Current price",                    `$${model.currentPrice.toFixed(2)}`,       "var(--text-3)"],
-              ["Implied upside / (downside)",      `${sgn(M.updown)}${f1(M.updown)}%`,        upCol],
-              ["10-yr implied CAGR",               `${sgn(M.impliedCAGR)}${fPct2(M.impliedCAGR)} · ${passes ? "PASS" : "FAIL"}`, hurdleCol],
-              [`Buy price for a ${f0(model.hurdle * 100)}% CAGR`, fUsd2(M.hurdlePrice),       "var(--text-2)"],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={model.lastYear} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note={`Net cash is today's net debt, plus the free cash flow of every segment for 2027–36, plus the Anthropic stake (${fUsdB(M.stake.value2036)} in ${model.lastYear}). Each dollar is counted once. Cash earns no interest and debt costs none, and the share count stays at ${model.sharesOut}B. Buy price for a ${f0(model.hurdle * 100)}% return: ${fUsd2(M.hurdlePrice)}.`} />
 
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Cases at {fPct(wacc)} WACC · scenario defaults · {STAKE_LABELS[basis]} · other bets {obMode}
+            All Three Cases at {exitPE}× Exit P/E · scenario defaults · {STAKE_LABELS[basis]} · other bets {obMode}
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as AmazonScenario[]).map(s => {
-              const m2 = runAmazonSotp(model, s, wacc, termG, { stakeBasis: basis, otherBetsMode: obMode })
+              const m2 = runAmazonSotp(model, s, wacc, exitPE, { stakeBasis: basis, otherBetsMode: obMode })
               const mt = SC_COLORS[s]
               return (
                 <div key={s} className="sc-card" style={{ background: mt.dim + "88", border: `1px solid ${mt.color}44` }}>
@@ -259,8 +258,8 @@ export default function AmazonModelShell({ model, priceSource }: {
                     {sgn(m2.updown)}{f1(m2.updown)}% vs ${model.currentPrice.toFixed(2)} · CAGR {fPct2(m2.impliedCAGR)}
                   </div>
                   <div className="sc-card-stat">{model.scenarios[s].label}</div>
-                  <div className="sc-card-stat">AWS {fUsdB(m2.aws.ev)} · Ads {fUsdB(m2.ads.ev)} · Commerce {fUsdB(m2.commerce.ev)}</div>
-                  <div className="sc-card-stat">Anthropic {fUsdB(m2.stake.value)} · Other bets {fUsdB(m2.otherBets)}</div>
+                  <div className="sc-card-stat">{model.lastYear} value: AWS {fUsdB(m2.aws.value)} · Ads {fUsdB(m2.ads.value)} · Commerce {fUsdB(m2.commerce.value)}</div>
+                  <div className="sc-card-stat">Anthropic {fUsdB(m2.stake.value2036)} · Other bets {fUsdB(m2.otherBets.value)}</div>
                   <div className="sc-card-stat">{f0(model.hurdle * 100)}%-hurdle buy price: {fUsd2(m2.hurdlePrice)}</div>
                 </div>
               )
@@ -297,7 +296,7 @@ export default function AmazonModelShell({ model, priceSource }: {
               <thead>
                 <tr>
                   <th>Year</th><th>Revenue</th><th>Growth</th><th>AI share</th><th>Training % of AI</th><th>Rev / net capex $</th>
-                  <th>Capex</th><th>D&amp;A</th><th>Capital (end)</th><th>ROIC (avg)</th><th>Op income</th><th>Op margin</th><th>FCF</th><th>PV</th>
+                  <th>Capex</th><th>D&amp;A</th><th>Capital (end)</th><th>ROIC (avg)</th><th>Op income</th><th>Op margin</th><th>FCF</th>
                 </tr>
               </thead>
               <tbody>
@@ -316,23 +315,10 @@ export default function AmazonModelShell({ model, priceSource }: {
                     <td style={{ color: scColors.color }}>{fUsdB(r.ebit)}</td>
                     <td style={{ color: "var(--text-2)" }}>{fPct(r.opMargin)}</td>
                     <td style={{ color: r.fcf >= 0 ? "var(--green)" : "var(--red)" }}>{fUsdB(r.fcf)}</td>
-                    <td style={{ color: "var(--accent)" }}>{fUsdB(r.pvFcf)}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={13} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal: NOPAT₂₀₃₇ = ROIC₂₀₃₆ × capital₂₀₃₆ = {fUsdB(M.aws.rows[9].blendedRoic * M.aws.rows[9].icEnd)}, ÷ WACC → TV {fUsdB(M.aws.tv)} ·{" "}
-                    {f0(M.aws.tvWeight * 100)}% of AWS EV · cumulative 2027–36 FCF {fUsdB(M.aws.cumFcf)}
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fUsdB(M.aws.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={13} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>AWS enterprise value (PV FCF {fUsdB(M.aws.sumPvFcf)} + PV TV)</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fUsdB(M.aws.ev)}</td>
-                </tr>
-              </tfoot>
+              <SegFoot cols={12} piece={M.aws} exitPE={exitPE} wacc={wacc} color="var(--accent)" label="AWS value" />
             </table>
           </div>
           <Notes items={[
@@ -356,7 +342,7 @@ export default function AmazonModelShell({ model, priceSource }: {
           <div className="section-label">Advertising — {cap(sc)} Case ($B · {fPct(adsM)} operating margin · FCF = NOPAT × {f0((1 - model.ads.reinvestRate) * 100)}%)</div>
           <div style={{ overflowX: "auto" }}>
             <table className="data-table">
-              <thead><tr><th>Year</th><th>Revenue</th><th>Growth</th><th>EBIT</th><th>NOPAT</th><th>Reinvestment</th><th>FCF</th><th>PV</th></tr></thead>
+              <thead><tr><th>Year</th><th>Revenue</th><th>Growth</th><th>EBIT</th><th>NOPAT</th><th>Reinvestment</th><th>FCF</th></tr></thead>
               <tbody>
                 {M.ads.rows.map(r => (
                   <tr key={r.year}>
@@ -366,11 +352,10 @@ export default function AmazonModelShell({ model, priceSource }: {
                     <td style={{ color: "var(--text-2)" }}>{fUsdB(r.nopat)}</td>
                     <td style={{ color: "var(--text-2)" }}>{fUsdB(-r.reinvest)}</td>
                     <td style={{ color: "var(--green)" }}>{fUsdB(r.fcf)}</td>
-                    <td style={{ color: "var(--accent)" }}>{fUsdB(r.pvFcf)}</td>
                   </tr>
                 ))}
               </tbody>
-              <SegFoot cols={7} tv={M.ads.tv} pvTv={M.ads.pvTv} sumPv={M.ads.sumPvFcf} ev={M.ads.ev} color="var(--purple)" label="Advertising value" />
+              <SegFoot cols={6} piece={M.ads} exitPE={exitPE} wacc={wacc} color="var(--purple)" label="Advertising value" />
             </table>
           </div>
           <Notes items={[
@@ -405,7 +390,7 @@ export default function AmazonModelShell({ model, priceSource }: {
             <table className="data-table">
               <thead>
                 <tr><th>Year</th><th>Revenue</th><th>Growth</th><th>Warehouse auto.</th><th>Driver auto.</th>
-                  <th>Base margin</th><th>+ Automation</th><th>+ Leverage</th><th>= Margin</th><th>EBIT</th><th>Reinvestment</th><th>FCF</th><th>PV</th></tr>
+                  <th>Base margin</th><th>+ Automation</th><th>+ Leverage</th><th>= Margin</th><th>EBIT</th><th>Reinvestment</th><th>FCF</th></tr>
               </thead>
               <tbody>
                 {M.commerce.rows.map(r => (
@@ -421,11 +406,10 @@ export default function AmazonModelShell({ model, priceSource }: {
                     <td style={{ color: "var(--green)" }}>{fUsdB(r.ebit)}</td>
                     <td style={{ color: "var(--text-2)" }}>{fUsdB(-r.reinvest)}</td>
                     <td style={{ color: r.fcf >= 0 ? "var(--green)" : "var(--red)" }}>{fUsdB(r.fcf)}</td>
-                    <td style={{ color: "var(--accent)" }}>{fUsdB(r.pvFcf)}</td>
                   </tr>
                 ))}
               </tbody>
-              <SegFoot cols={12} tv={M.commerce.tv} pvTv={M.commerce.pvTv} sumPv={M.commerce.sumPvFcf} ev={M.commerce.ev} color="var(--green)" label="Commerce value" />
+              <SegFoot cols={11} piece={M.commerce} exitPE={exitPE} wacc={wacc} color="var(--green)" label="Commerce value" />
             </table>
           </div>
           <Notes items={[
@@ -440,17 +424,19 @@ export default function AmazonModelShell({ model, priceSource }: {
       {/* ── SENSITIVITY ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">Intrinsic Value / Share ($) — {cap(sc)} Case · ad margin {fPct(adsM)} · {s2c.toFixed(1)}× · {f0(whAuto * 100)}% warehouse automation</div>
+          <ExitReturnGrid run={(s, pe) => runAmazonSotp(model, s, wacc, pe, s === sc ? ov : { stakeBasis: basis, otherBetsMode: obMode }).exit}
+            exitPE={exitPE} defaultPE={model.exitPE} scenario={sc} />
+          <div className="section-label" style={{ marginTop: 24 }}>10-yr Implied CAGR by Automation Savings Kept — {cap(sc)} Case · ad margin {fPct(adsM)} · {s2c.toFixed(1)}× · {f0(whAuto * 100)}% warehouse automation</div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = share of Commerce automation savings kept · Columns = WACC (all segments; ANT stays at its own 10%) · Highlighted = current settings
+            Rows = share of Commerce automation savings kept · Columns = exit P/E · Highlighted = current settings
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="sens-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left" }}>Savings kept ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>{fPct(w)}</th>
+                  <th style={{ textAlign: "left" }}>Savings kept ↓ / Exit P/E →</th>
+                  {SENS.pes.map(pe => (
+                    <th key={pe} style={{ color: pe === exitPE ? scColors.color : "var(--text-3)", fontWeight: pe === exitPE ? 700 : 400 }}>{pe}×</th>
                   ))}
                 </tr>
               </thead>
@@ -458,14 +444,13 @@ export default function AmazonModelShell({ model, priceSource }: {
                 {SENS.kept.map((k, ri) => (
                   <tr key={k}>
                     <td style={{ color: Math.abs(k - kept) < 0.001 ? scColors.color : "var(--text-2)", fontWeight: Math.abs(k - kept) < 0.001 ? 700 : 400 }}>{f0(k * 100)}%</td>
-                    {SENS.waccs.map((w, ci) => {
+                    {SENS.pes.map((pe, ci) => {
                       const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(k - kept) < 0.001
-                      const ratio = val / model.currentPrice
-                      const cls = ratio >= 1.3 ? "sens-cell-green" : ratio >= 1.0 ? "sens-cell-accent" : ratio >= 0.7 ? "sens-cell-amber" : "sens-cell-red"
+                      const sel = pe === exitPE && Math.abs(k - kept) < 0.001
+                      const cls = val >= 0.20 ? "sens-cell-green" : val >= 0.10 ? "sens-cell-accent" : val >= 0 ? "sens-cell-amber" : "sens-cell-red"
                       return (
-                        <td key={w} className={`${cls} ${sel ? "sens-cell-selected" : ""}`} style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
-                          ${val.toFixed(2)}
+                        <td key={pe} className={`${cls} ${sel ? "sens-cell-selected" : ""}`} style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
+                          {fPct(val)}
                         </td>
                       )
                     })}
@@ -474,23 +459,11 @@ export default function AmazonModelShell({ model, priceSource }: {
               </tbody>
             </table>
           </div>
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />{lbl}
-              </div>
-            ))}
-          </div>
 
           <div className="section-label" style={{ marginTop: 24 }}>Anthropic Stake — Share Basis ({M.stake.antScenario} ANT case)</div>
           <div style={{ overflowX: "auto" }}>
             <table className="data-table" style={{ maxWidth: 780 }}>
-              <thead><tr><th style={{ textAlign: "left" }}>Basis</th><th>Stake value</th><th>$ / AMZN share</th><th>SOTP $ / share</th><th style={{ textAlign: "left" }}>How</th></tr></thead>
+              <thead><tr><th style={{ textAlign: "left" }}>Basis</th><th>Stake value today</th><th>$ / AMZN share</th><th>SOTP $ / share</th><th>CAGR</th><th style={{ textAlign: "left" }}>How</th></tr></thead>
               <tbody>
                 {([
                   ["pct15",       `${f0(model.anthropic.stakePct * 100)}% × ANT equity ${fUsdB(M.stake.antEquity)} (default)`],
@@ -498,13 +471,14 @@ export default function AmazonModelShell({ model, priceSource }: {
                   ["classNNotes", `${(model.anthropic.classNShares + model.anthropic.noteShares).toFixed(2)}B (Class N + rollover notes) × ${fUsd2(M.stake.antPerShare)} · notes convert only while the stake is ≤12%`],
                   ["market",      `${model.anthropic.classNShares}B × ANT market price $${model.anthropic.antPrice.toFixed(2)}`],
                 ] as [StakeBasis, string][]).map(([b, how]) => {
-                  const r = runAmazonSotp(model, sc, wacc, termG, { ...ov, stakeBasis: b })
+                  const r = runAmazonSotp(model, sc, wacc, exitPE, { ...ov, stakeBasis: b })
                   return (
                     <tr key={b}>
                       <td style={{ textAlign: "left", color: b === basis ? scColors.color : "var(--text-1)", fontWeight: b === basis ? 700 : 400 }}>{STAKE_LABELS[b]}</td>
                       <td>{fUsdB(M.stake.options[b])}</td>
                       <td style={{ color: "var(--text-2)" }}>{fUsd2(M.stake.options[b] / model.sharesOut)}</td>
                       <td>{fUsd2(r.perShare)}</td>
+                      <td>{fPct(r.impliedCAGR)}</td>
                       <td style={{ textAlign: "left", color: "var(--text-3)", fontSize: 11 }}>{how}</td>
                     </tr>
                   )
@@ -520,21 +494,21 @@ export default function AmazonModelShell({ model, priceSource }: {
         <div className="assumptions-grid">
           {[
             { title: "Structure & Conventions", color: "var(--accent)", rows: [
-              ["Pieces", "AWS + Advertising + Commerce (ex-ads, ex-other bets) + Other bets + Anthropic stake − net debt. Book value is not added (mostly operating assets already valued through segment FCF)."],
-              ["Discounting", `End-of-year 2027–36 at one WACC (${fPct(model.waccDefault)} default) · ${fPct(model.termGrowth)} terminal · terminal new capital earns WACC in every segment → TV = NOPAT₂₀₃₇ ÷ WACC · ${fPct(model.taxRate)} tax`],
-              ["Hurdle", `${f0(model.hurdle * 100)}% · CAGR = (value × (1+WACC)^10 ÷ price)^(1/10) − 1 · buy price = value × ((1+WACC)/1.2)^10`],
+              ["Pieces", "AWS + Advertising + Commerce (ex-ads, ex-other bets) + Other bets + Anthropic stake − net debt. Book value is not added (mostly operating assets already valued through segment profit and FCF)."],
+              ["Exit P/E", `${model.exitPE}× ${model.lastYear} operating profit after tax (NOPAT), the standard for wide-moat businesses. Net cash, including the FCF of 2027–36, and the Anthropic stake are added on top without a multiple. ${fPct(model.taxRate)} tax · value today discounts the ${model.lastYear} price at ${fPct(model.waccDefault)}`],
+              ["Hurdle", `${f0(model.hurdle * 100)}% · CAGR = (${model.lastYear} price ÷ price today)^(1/10) − 1 · buy price = ${model.lastYear} price ÷ 1.2^10`],
               ["Price", `Live quote; fallback $251.50 (Nov 24, 2026)`],
             ]},
             { title: "Balance Sheet & Anthropic", color: "var(--amber)", rows: [
               ["Net debt", `${fUsdB(model.debt)} total debt face value incl. $6.8B current portion − ${fUsdB(model.cash)} cash & marketable securities (9/30/26) = ${fUsdB(M.netDebt)}. Leases excluded (their cost is in segment results).`],
               ["Other LT liabilities", "Rose $36B → $100B in 2026, most likely deferred tax on the Anthropic gains. Not financial debt, and not deducted: the stake is held and compounds tax-free."],
-              ["Anthropic stake", "15% × dcf-site ANT equity in the matching scenario (bear/base/bull), at ANT's own 10% WACC. No tax haircut. The share-basis question stays open; the alternatives are on the Sensitivity tab."],
+              ["Anthropic stake", "15% × dcf-site ANT equity in the matching scenario (bear/base/bull), at ANT's own 10% WACC, then grown 10% a year to 2036. No exit P/E and no tax haircut. The share-basis question stays open; the alternatives are on the Sensitivity tab."],
               ["Correlation", "Anthropic is also one of AWS's two biggest backlog customers (>$100B over 10 years), so a bad Anthropic outcome hits two lines."],
               ["Shares", `${model.sharesOut}B diluted weighted-average (Q3 2026); SBC is a real cost inside segment margins`],
             ]},
             { title: "Other Bets", color: "var(--red)", rows: [
-              ["Treatment", "Its own negative segment: −PV of after-tax Leo/Kuiper + Zoox spend. No revenue, no terminal value. The same losses are added back to Commerce's base profit."],
-              ["Spend", `$${model.otherBets.annualCost}B/yr${""} (estimate: Leo ~$4–6B + Zoox ~$1.5–3B; Amazon discloses neither), flat to ${model.otherBets.flatThrough}, fading to 0 by ${model.otherBets.zeroBy}. Perpetual toggle: −$${model.otherBets.annualCost}B × 0.79 ÷ WACC.`],
+              ["Treatment", "Its own negative segment: after-tax Leo/Kuiper + Zoox spend for 2027–36. No revenue. The same losses are added back to Commerce's base profit."],
+              ["Spend", `$${model.otherBets.annualCost}B/yr${""} (estimate: Leo ~$4–6B + Zoox ~$1.5–3B; Amazon discloses neither), flat to ${model.otherBets.flatThrough}, fading to 0 by ${model.otherBets.zeroBy}. Perpetual toggle: the same spend every year, so the exit P/E applies to it too.`],
             ]},
             { title: "Estimates to Replace with Q4 2026 Actuals", color: "var(--purple)", rows: [
               ["AWS", "Q4E revenue ~$49.9B, capex ~$60B, D&A ~$10.5B; AI share of 2026 revenue 15%"],
@@ -562,7 +536,7 @@ export default function AmazonModelShell({ model, priceSource }: {
         For informational and educational purposes only · Not investment advice ·
         2027+ figures are scenario outputs under stated assumptions, not company guidance ·
         Figures marked {EST} or "estimate" are Claude's estimates, not company disclosures ·
-        Value/share = (AWS + Advertising + Commerce + Anthropic stake + Other bets − net debt) ÷ diluted shares ·
+        Value/share = 2036 price discounted at WACC ·
         Updated {model.lastUpdated}
       </div>
     </div>
@@ -585,20 +559,25 @@ function Slider({ label, min, max, step, value, set, color, unit = "%", scale = 
   )
 }
 
-function SegFoot({ cols, tv, pvTv, sumPv, ev, color, label }: {
-  cols: number; tv: number; pvTv: number; sumPv: number; ev: number; color: string; label: string
+function SegFoot({ cols, piece, exitPE, wacc, color, label }: {
+  cols: number; piece: PieceValue; exitPE: number; wacc: number; color: string; label: string
 }) {
+  const rows: [string, number][] = [
+    [`${exitPE}× exit P/E on 2036 NOPAT of ${fUsdB(piece.nopat)}`, exitPE * piece.nopat],
+    ["(+) FCF added over 2027–36", piece.cash],
+    [`= ${label} at the end of 2036`, piece.value],
+  ]
   return (
     <tfoot>
-      <tr>
-        <td colSpan={cols} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-          Terminal: NOPAT₂₀₃₆ × 1.03 ÷ WACC (terminal new capital earns WACC) · TV {fUsdB(tv)}
-        </td>
-        <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fUsdB(pvTv)}</td>
-      </tr>
+      {rows.map(([k, v]) => (
+        <tr key={k}>
+          <td colSpan={cols} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>{k}</td>
+          <td style={{ color: "var(--text-2)" }}>{fUsdB(v)}</td>
+        </tr>
+      ))}
       <tr className="ev-row">
-        <td colSpan={cols} style={{ color, fontWeight: 600, textAlign: "left" }}>{label} (PV FCF {fUsdB(sumPv)} + PV TV)</td>
-        <td style={{ color, fontWeight: 700, fontSize: 14 }}>{fUsdB(ev)}</td>
+        <td colSpan={cols} style={{ color, fontWeight: 600, textAlign: "left" }}>{label} today, discounted at {fPct(wacc)}</td>
+        <td style={{ color, fontWeight: 700, fontSize: 14 }}>{fUsdB(piece.pv)}</td>
       </tr>
     </tfoot>
   )

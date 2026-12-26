@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 type SidebarEntry = {
   slug: string; ticker: string; name: string; sector: string
   accentColor?: string; cagr?: number
+  divYield?: number   // already inside cagr; shown, never added
 }
 
 export const STALWART_MAPS = [
@@ -121,7 +122,7 @@ export default function Sidebar({ models }: { models: SidebarEntry[] }) {
                 color: m.cagr >= 0 ? 'var(--green)' : 'var(--red)',
                 fontVariantNumeric: 'tabular-nums',
               }}>
-                {m.cagr >= 0 ? '+' : ''}{(m.cagr * 100).toFixed(1)}% CAGR
+                {m.cagr >= 0 ? '+' : ''}{(m.cagr * 100).toFixed(1)}% CAGR{m.divYield ? `, incl. ${(m.divYield * 100).toFixed(1)}% div` : ''}
               </span>
             )}
           </Link>

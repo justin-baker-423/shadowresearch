@@ -94,7 +94,7 @@ export default function TeslaModelShell({
         </div>
         <div className="model-subline">
           Base year FY{model.baseYear}A · {model.sharesOut}B diluted shares (constant) ·
-          Terminal net cash ${model.terminalNetCash.toLocaleString()}B (FY2035 projected) ·
+          Net cash {fB(model.netCash)} (9/30/26) ·
           Price ref ${model.currentPrice}{" "}
           {priceSource && (
             <span style={{ color: priceSource.startsWith("Live") ? "var(--green)" : "var(--text-3)", fontWeight: 500 }}>
@@ -216,7 +216,7 @@ export default function TeslaModelShell({
             <div className="section-label">EV → Per-Share Value Bridge</div>
             {[
               ["Enterprise Value",                   fB(M.ev),                                         "var(--text-1)"],
-              ["(+) Terminal net cash (FY2035E)",     fB(model.terminalNetCash),                        "var(--green)" ],
+              ["(+) Net cash today (9/30/26)",        fB(model.netCash),                                "var(--green)" ],
               ["Equity Value",                        fB(M.equity),                                     "var(--accent)"],
               ["÷ Diluted shares",                    model.sharesOut + "B",                            "var(--text-2)"],
               ["Intrinsic Value / Share",             fShare(M.perShare),                               accent         ],
@@ -338,7 +338,7 @@ export default function TeslaModelShell({
                   ["Default WACC", fPct(model.waccDefault)],
                   ["Default terminal growth", fPct(model.termGrowth)],
                   ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
-                  ["Terminal net cash", `$${model.terminalNetCash.toLocaleString()}B (accumulated FY2035E)`],
+                  ["Net cash today", `${fB(model.netCash)} (9/30/26)`],
                   ["Current price reference", `$${model.currentPrice}/share`],
                   ["Model last updated", model.lastUpdated],
                 ],
@@ -417,7 +417,7 @@ export default function TeslaModelShell({
           <div style={{ marginTop: 16, padding: "12px 16px", background: "var(--surface)", borderRadius: 8, border: "1px solid var(--border)", fontSize: 12, color: "var(--text-2)" }}>
             <strong style={{ color: "var(--amber)" }}>Note:</strong> All cells assume the same FCF schedule
             (bull case). Sensitivity reflects WACC and terminal growth assumptions only.
-            Terminal net cash of ${model.terminalNetCash.toLocaleString()}B is constant across all cells.
+            Today's net cash of {fB(model.netCash)} is constant across all cells.
           </div>
         </div>
       )}
@@ -455,10 +455,8 @@ export default function TeslaModelShell({
               color: "var(--amber)",
               rows: [
                 ["Diluted shares",           model.sharesOut + "B (constant — no buybacks in model)"],
-                ["Terminal net cash",        `$${model.terminalNetCash.toLocaleString()}B — FY2035E accumulated cash`],
-                ["Bridge convention",        "Equity = EV + terminal net cash (mirrors Excel model)"],
-                ["Starting cash (FY2025)",   "$33B"],
-                ["Debt raise assumption",    "$20B at 5% (in Excel model)"],
+                ["Net cash today",           `${fB(model.netCash)}: $45.4B cash and short-term investments − $9.3B debt (9/30/26)`],
+                ["Bridge convention",        "Equity = EV + today's net cash. Cash earned in 2026–2035 is already in EV, so it is not added again."],
               ],
             },
             {
@@ -490,7 +488,7 @@ export default function TeslaModelShell({
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · All figures in USD ·
         Bull case only — single scenario · FCF pre-computed from Tesla_BullCase_DCF.xlsx ·
-        Terminal net cash convention mirrors Excel model · Updated {model.lastUpdated}
+        Updated {model.lastUpdated}
       </div>
     </div>
   )

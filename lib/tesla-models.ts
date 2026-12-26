@@ -10,11 +10,10 @@
 //  user's chosen WACC and derives the terminal value from the final
 //  year FCF at the chosen terminal growth rate.
 //
-//  Equity bridge mirrors the Excel exactly:
-//    Equity = EV  +  terminalNetCash
-//  where terminalNetCash is the projected accumulated net cash balance
-//  at the end of FY2035 (~$4.26 T) — this is the Excel model's
-//  convention, not a standard DCF net-cash-today adjustment.
+//  Equity bridge:  Equity = EV + netCash (today's balance, latest 10-Q).
+//  The Excel added the projected FY2035 cash balance (~$4.26T) instead.
+//  That balance is the 2026–35 FCF already inside EV, so it counted the
+//  same cash twice; removed Dec 26, 2026.
 // ─────────────────────────────────────────────────────────────────
 
 export interface TeslaSegmentRevenue {
@@ -44,7 +43,7 @@ export interface TeslaModelConfig {
   currency:     "USD"
   currentPrice: number       // fallback; replaced at runtime by Yahoo Finance
   sharesOut:    number       // diluted shares ($B) — constant throughout model
-  terminalNetCash: number    // projected accumulated net cash at FY2035 ($B)
+  netCash:      number       // cash + short-term investments − debt today ($B)
 
   // ── DCF assumptions ───────────────────────────────────────────
   taxRate:      number
@@ -89,7 +88,7 @@ export const TESLA_MODELS: TeslaModelConfig[] = [
     currency:        "USD",
     currentPrice:    287,    // fallback; replaced at runtime
     sharesOut:       3.200,  // 3.2 B diluted (held constant in model)
-    terminalNetCash: 4255,   // $4,255 B accumulated net cash at FY2035 (Excel bridge)
+    netCash:         17.853 + 27.594 - (1.311 + 7.956),  // 9/30/26 10-Q: cash + short-term investments − debt
 
     taxRate:      0.25,
     termGrowth:   0.03,

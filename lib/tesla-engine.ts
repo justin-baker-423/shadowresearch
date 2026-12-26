@@ -35,7 +35,7 @@ export interface TeslaResult {
   pvTv:        number       // PV of terminal value ($B)
   sumPvFcf:    number       // sum of PV FCFs yr 1–10 ($B)
   ev:          number       // enterprise value ($B)
-  equity:      number       // EV + terminalNetCash ($B)
+  equity:      number       // EV + netCash ($B)
   perShare:    number       // equity / sharesOut
   updown:      number       // % vs currentPrice
   tvWeight:    number       // pvTv / ev
@@ -49,7 +49,7 @@ export function runTeslaDCF(
   termG: number,
 ): TeslaResult {
   const { segmentRevenue: seg, totalRevenue, fcfSchedule,
-          ebitMargins: em, sharesOut, terminalNetCash, currentPrice } = model
+          ebitMargins: em, sharesOut, netCash, currentPrice } = model
 
   // Derive base total revenue (implied FY2025) for first-year growth calc
   // FY2025 total ≈ Core Auto $97B + Energy $10B = $107B per Excel assumptions sheet
@@ -97,8 +97,8 @@ export function runTeslaDCF(
   const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
   const ev       = sumPvFcf + pvTv
 
-  // Tesla equity bridge: EV + accumulated terminal net cash (not today's net cash)
-  const equity   = ev + terminalNetCash
+  // Only today's net cash is added: future cash is the FCF already in EV
+  const equity   = ev + netCash
   const perShare = equity / sharesOut
 
   const fvYear10    = perShare * Math.pow(1 + wacc, 10)

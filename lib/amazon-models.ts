@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────
-//  amazon-models.ts  —  Sum-of-the-parts DCF for Amazon.com (AMZN).
+//  amazon-models.ts  —  Sum-of-the-parts model for Amazon.com (AMZN).
 //  Spec v1.1 (AMZN_dcf-site_spec.md + amazon-sotp-reference.ts), from
 //  Justin's Stock Analysis project, AMZN.md §8–13 (Nov 23–24, 2026).
 //  Inputs from Amazon's Q3 2026 release / 10-Q (filed Oct 30, 2026).
@@ -8,15 +8,17 @@
 //    AWS + Advertising + Commerce (ex-ads, ex-other bets) + Other bets
 //    + Anthropic stake − net debt.   Book value is not added.
 //
-//  Conventions: valuation as of end-2026 · end-of-year discounting
-//  2027–36 · one WACC for every segment · 3% terminal growth ·
-//  terminal new capital earns WACC in every segment, so
-//  TV = NOPAT_2037 ÷ WACC · 21% tax · 20% hurdle.
+//  Conventions: valuation as of end-2026 · forecast 2027–36 · year-10
+//  exit P/E of 25× on operating profit after tax (Justin, Dec 26, 2026;
+//  replaces 3% terminal growth) · net cash and the Anthropic stake added
+//  once, without a multiple · one WACC · 21% tax · 20% hurdle.
 //
 //  Engine mechanics: see amazon-engine.ts. Figures marked "estimate"
 //  are Claude's (Amazon does not disclose them; Q4 2026 is not yet
 //  reported) — replace with actuals when Q4 2026 reports.
 // ─────────────────────────────────────────────────────────────────
+
+import { STANDARD_EXIT_PE } from "./exit-value"
 
 export type AmazonScenario = "bear" | "base" | "bull"
 export type StakeBasis = "pct15" | "classN" | "classNNotes" | "market"
@@ -51,7 +53,7 @@ export interface AmazonModelConfig {
   baseYear:    number
   lastYear:    number
   taxRate:     number
-  termGrowth:  number
+  exitPE:      number   // P/E in 2036, on NOPAT
   waccDefault: number
   hurdle:      number
   sharesOut:   number   // billions, diluted
@@ -66,6 +68,7 @@ export interface AmazonModelConfig {
     shortLivedShare:  number; shortLife: number; longLife: number
     capexGrowth: number[]     // 2027, 2028
     capexFlatUntil: number    // flat through this year, then glide to D&A + g × IC by 2036
+    capitalGrowthEnd: number  // g: growth in capital that 2036 net capex pays for
     rampEndYear: number       // revenue-per-capex ramp ends
     buildoutEnd: number       // last build-out year (ratio and training share held)
     trainingShareBuildout: number
@@ -110,13 +113,13 @@ const AMAZON_MODEL: AmazonModelConfig = {
   exchange:    "NASDAQ",
   name:        "Amazon.com, Inc.",
   sector:      "Cloud / Advertising / E-commerce",
-  description: "Sum of the parts · AWS capacity-driven rate base (lagged net capex → revenue, ROIC × capital in service) + 40%-margin ads + automation-driven commerce + 15% of Anthropic − other bets − net debt",
+  description: "Sum of the parts · AWS capacity-driven rate base (lagged net capex → revenue, ROIC × capital in service) + 40%-margin ads + automation-driven commerce + 15% of Anthropic − other bets − net debt · 25× exit P/E",
   lastUpdated: "November 2026",
 
   baseYear:     2026,
   lastYear:     2036,
   taxRate:      0.21,
-  termGrowth:   0.03,
+  exitPE:       STANDARD_EXIT_PE,
   waccDefault:  0.10,
   hurdle:       0.20,
   sharesOut:    10.929,             // Q3-26 diluted weighted-average
@@ -133,7 +136,7 @@ const AMAZON_MODEL: AmazonModelConfig = {
     legacyShortLived: 217, legacyShortLife: 5,
     legacyLongLived:  145, legacyLongLife:  28,
     shortLivedShare: 0.60, shortLife: 5.5, longLife: 30,
-    capexGrowth: [0.25, 0.10], capexFlatUntil: 2030, rampEndYear: 2032, buildoutEnd: 2028,
+    capexGrowth: [0.25, 0.10], capexFlatUntil: 2030, capitalGrowthEnd: 0.03, rampEndYear: 2032, buildoutEnd: 2028,
     trainingShareBuildout: 0.40,
   },
 

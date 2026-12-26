@@ -30,6 +30,7 @@ export interface ExitValue {
   updown:      number   // % vs current price
   impliedCAGR: number   // yearly return at today's price, dividends included
   currentPE:   number   // today's price ÷ year-1 model EPS
+  divYield:    number   // year-1 dividend ÷ today's price; already inside impliedCAGR
 }
 
 export function sharePrice(pe: number, earnings: number, netCash: number, shares: number): number {
@@ -72,5 +73,6 @@ export function exitValue({ exitPE, wacc, currentPrice, firstEarnings, sharesOut
     updown:           (perShare / currentPrice - 1) * 100,
     impliedCAGR:      yearlyReturn(currentPrice, dps, exitPrice),
     currentPE:        currentPrice / (firstEarnings / sharesOut),
+    divYield:         (dps[0] ?? 0) / currentPrice,
   }
 }

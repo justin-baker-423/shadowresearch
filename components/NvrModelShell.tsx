@@ -21,6 +21,7 @@ const fB    = (n: number) => "$" + n.toFixed(2) + "B"
 const fM    = (n: number) => "$" + Math.round(n * 1000).toLocaleString("en-US") + "M"
 const fUsd  = (n: number) => "$" + Math.round(n).toLocaleString("en-US")
 const fSh   = (n: number) => (n * 1000).toFixed(2) + "M"
+const fCnt  = (n: number) => Math.round(n * 1e9).toLocaleString("en-US")
 const cap   = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const near  = (a: number, b: number) => Math.abs(a - b) < 0.0005
 
@@ -219,16 +220,24 @@ export default function NvrModelShell({ model, priceSource }: {
                 <tr>
                   <th>Year</th>
                   <th>Revenue</th>
-                  <th>Gross profit ({fPct(inp.grossMargin)})</th>
-                  <th>− SG&amp;A ({fPct(sgaRatio)})</th>
+                  <th>Gross profit</th>
+                  <th>− SG&amp;A</th>
                   <th>+ Mortgage</th>
-                  <th>Operating profit</th>
+                  <th>Op. profit</th>
                   <th>Net income</th>
-                  <th>FCF ({fPct(inp.fcfConversion)})</th>
-                  <th>Price at {inp.exitPE}× P/E</th>
+                  <th>FCF</th>
+                  <th>Shares repurchased</th>
+                  <th>Shares outstanding</th>
+                  <th>Price at {inp.exitPE}×</th>
                 </tr>
               </thead>
               <tbody>
+                <tr>
+                  <td style={{ color: "var(--text-1)" }}>Today</td>
+                  <td colSpan={8} />
+                  <td>{fCnt(model.sharesOut)}</td>
+                  <td style={{ color: "var(--accent)" }}>{fPrice(model.currentPrice)}</td>
+                </tr>
                 {M.rows.map(r => (
                   <tr key={r.year}>
                     <td style={{ color: "var(--text-1)" }}>{r.year}E</td>
@@ -239,11 +248,17 @@ export default function NvrModelShell({ model, priceSource }: {
                     <td style={{ color }}>{fB(r.ebit)}</td>
                     <td>{fB(r.ni)}</td>
                     <td style={{ color: "var(--purple)" }}>{fB(r.fcf)}</td>
+                    <td style={{ color: "var(--green)" }}>{fCnt(r.sharesRetired)}</td>
+                    <td>{fCnt(r.sharesEnd)}</td>
                     <td style={{ color: "var(--accent)" }}>{fPrice(r.priceAtPE)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+          <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 8 }}>
+            Shares are diluted and shown at year-end. All FCF goes to repurchases, which retire {fPct(last.sharesRetired / last.sharesStart)} of
+            the shares in {last.year}. From today to {last.year} the count falls {fPct(1 - last.sharesEnd / model.sharesOut)}.
           </div>
 
           <ExitBridge exit={M.exit} year={last.year} wacc={inp.wacc} currentPrice={model.currentPrice} color={color}
@@ -282,7 +297,7 @@ export default function NvrModelShell({ model, priceSource }: {
                     <td style={{ color: "var(--text-2)" }}>{i === 0 ? "—" : fPct(r.eps / M.rows[i - 1].eps - 1)}</td>
                     <td>{fB(r.fcf)}</td>
                     <td>{fUsd(r.buybackPrice)}</td>
-                    <td style={{ color: "var(--green)" }}>{Math.round(r.sharesRetired * 1e9).toLocaleString("en-US")}</td>
+                    <td style={{ color: "var(--green)" }}>{fCnt(r.sharesRetired)}</td>
                     <td>{fSh(r.sharesEnd)}</td>
                   </tr>
                 ))}

@@ -340,7 +340,7 @@ export default async function Home() {
     AMAZON_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runAmazonSotp(adj, "base", adj.waccDefault, adj.termGrowth)
+      const result = runAmazonSotp(adj, "base", adj.waccDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,

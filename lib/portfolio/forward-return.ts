@@ -96,7 +96,7 @@ function cagrForTicker(ticker: string, livePrice: number): number | null {
     const amazonModel = AMAZON_MODELS.find(m => m.ticker === ticker.toUpperCase())
     if (amazonModel) {
       const m = { ...amazonModel, currentPrice: livePrice }
-      return runAmazonSotp(m, 'base', m.waccDefault, m.termGrowth).impliedCAGR
+      return runAmazonSotp(m, 'base', m.waccDefault, m.exitPE).impliedCAGR
     }
 
     // ── Meta (ROIC-driven) ─────────────────────────────────────

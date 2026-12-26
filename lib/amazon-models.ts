@@ -38,7 +38,7 @@ export interface AmazonScenarioAssumptions {
   adsMargin:     number           // one operating margin for all of "Advertising services"
   commerceKept:  number           // share of net automation savings kept as margin
   commerceS2C:   number           // Commerce sales-to-capital (robots included)
-  ant:           "bear" | "base" | "bull"   // matching dcf-site ANT scenario
+  ant:           "bear" | "base"   // ANT scenario; its bull case differs only after 2036
 }
 
 export interface AmazonModelConfig {
@@ -184,10 +184,10 @@ const AMAZON_MODEL: AmazonModelConfig = {
       adsMargin: 0.40, commerceKept: 0.50, commerceS2C: 3.0, ant: "base",
     },
     bull: {
-      label: "Core 9% · ROIC 22/22/12% · ads 50% · keeps 100% of automation savings · ANT bull",
+      label: "Core 9% · ROIC 22/22/12% · ads 50% · keeps 100% of automation savings · ANT base",
       aws: { coreGrowth: 0.09, revPerNetCapexStart: 0.62, revPerNetCapexEnd: 0.90,
              coreRoic: 0.22, inferenceRoic: 0.22, trainingRoic: 0.12, trainingShareEnd: 0.05 },
-      adsMargin: 0.50, commerceKept: 1.00, commerceS2C: 4.5, ant: "bull",
+      adsMargin: 0.50, commerceKept: 1.00, commerceS2C: 4.5, ant: "base",
     },
   },
 }

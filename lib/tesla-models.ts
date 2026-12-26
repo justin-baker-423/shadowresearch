@@ -6,15 +6,12 @@
 //  (robotaxi fleet), FSD OEM licensing, FSD Tesla Owners, PVN.
 //
 //  Revenue and FCF schedules are pre-computed from the Excel model
-//  (Tesla_BullCase_DCF.xlsx). The engine discounts those FCFs at the
-//  user's chosen WACC and derives the terminal value from the final
-//  year FCF at the chosen terminal growth rate.
-//
-//  Equity bridge:  Equity = EV + netCash (today's balance, latest 10-Q).
-//  The Excel added the projected FY2035 cash balance (~$4.26T) instead.
-//  That balance is the 2026–35 FCF already inside EV, so it counted the
-//  same cash twice; removed Dec 26, 2026.
+//  (Tesla_BullCase_DCF.xlsx). The value is a 25× exit P/E on 2035
+//  earnings (Justin, Dec 26, 2026; replaces 3% terminal growth), plus
+//  2035 net cash: today's balance and the 2026–35 FCF, counted once.
 // ─────────────────────────────────────────────────────────────────
+
+import { STANDARD_EXIT_PE } from "./exit-value"
 
 export interface TeslaSegmentRevenue {
   // All values in $B, indexed 0–9 for FY2026–FY2035
@@ -47,7 +44,7 @@ export interface TeslaModelConfig {
 
   // ── DCF assumptions ───────────────────────────────────────────
   taxRate:      number
-  termGrowth:   number       // default terminal FCF growth rate
+  exitPE:       number       // P/E in 2035
   waccDefault:  number
 
   // ── Segment EBIT margins (constant throughout model horizon) ──
@@ -80,18 +77,18 @@ export const TESLA_MODELS: TeslaModelConfig[] = [
     exchange:    "NASDAQ",
     name:        "Tesla, Inc. — Bull Case",
     sector:      "EV / Autonomy / Energy",
-    description: "Cybercab robotaxi ramp · FSD monetisation · PVN · Core Auto steady-state",
+    description: "Cybercab robotaxi ramp · FSD monetisation · PVN · Core Auto steady-state · 25× exit P/E",
     lastUpdated: "March 2026",
     engine:      "tesla-multi-segment",
 
     baseYear:        2025,
     currency:        "USD",
     currentPrice:    287,    // fallback; replaced at runtime
-    sharesOut:       3.200,  // 3.2 B diluted (held constant in model)
+    sharesOut:       3.541,  // Q3 2026 10-Q diluted weighted average (held constant)
     netCash:         17.853 + 27.594 - (1.311 + 7.956),  // 9/30/26 10-Q: cash + short-term investments − debt
 
     taxRate:      0.25,
-    termGrowth:   0.03,
+    exitPE:       STANDARD_EXIT_PE,
     waccDefault:  0.10,
 
     // Source: Tesla_BullCase_DCF.xlsx — Assumptions sheet

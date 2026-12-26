@@ -66,7 +66,7 @@ function cagrForTicker(ticker: string, livePrice: number): number | null {
     const teslaModel = TESLA_MODELS.find(m => m.ticker === ticker.toUpperCase())
     if (teslaModel) {
       const m = { ...teslaModel, currentPrice: livePrice }
-      return runTeslaDCF(m, m.waccDefault, m.termGrowth).impliedCAGR
+      return runTeslaDCF(m, m.waccDefault, m.exitPE).impliedCAGR
     }
 
     // ── Netflix (content-amortization; lookup by ticker not slug) ──
@@ -89,7 +89,7 @@ function cagrForTicker(ticker: string, livePrice: number): number | null {
     const anthropicModel = ANTHROPIC_MODELS.find(m => m.ticker === ticker.toUpperCase())
     if (anthropicModel) {
       const m = { ...anthropicModel, currentPrice: livePrice }
-      return runAnthropicDCF(m, 'base', m.waccDefault, m.termGrowth).impliedCAGR
+      return runAnthropicDCF(m, 'base', m.waccDefault, m.exitPE).impliedCAGR
     }
 
     // ── Amazon (sum of the parts; lookup by ticker not slug) ────
@@ -117,7 +117,7 @@ function cagrForTicker(ticker: string, livePrice: number): number | null {
     const lemonadeModel = getLemonadeModel(ticker.toLowerCase())
     if (lemonadeModel) {
       const m = { ...lemonadeModel, currentPrice: livePrice }
-      return runLemonadeDCF(m, m.lossRatioDefault, m.termGrowth).impliedCAGR
+      return runLemonadeDCF(m, m.lossRatioDefault, m.exitPE).impliedCAGR
     }
 
     // ── Snowflake (consumption / exit multiple) ────────────────

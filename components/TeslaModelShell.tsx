@@ -2,6 +2,7 @@
 import { useState, useMemo } from "react"
 import type { TeslaModelConfig } from "@/lib/tesla-models"
 import { runTeslaDCF, buildTeslaSensitivity } from "@/lib/tesla-engine"
+import { ExitBridge, ExitPeSlider, exitKpis, fReturn, returnClass } from "@/components/ExitPeSections"
 
 // ── Formatters ─────────────────────────────────────────────────
 function f1(n: number) { return n.toFixed(1) }
@@ -31,10 +32,10 @@ export default function TeslaModelShell({
   priceSource?: string
 }) {
   const [wacc,  setWacc]  = useState(model.waccDefault)
-  const [termG, setTermG] = useState(model.termGrowth)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [tab,   setTab]   = useState<"model" | "segments" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runTeslaDCF(model, wacc, termG),   [model, wacc, termG])
+  const M    = useMemo(() => runTeslaDCF(model, wacc, exitPE), [model, wacc, exitPE])
   const SENS = useMemo(() => buildTeslaSensitivity(model),       [model])
 
   const accent = model.accentColor ?? "var(--accent)"
@@ -54,18 +55,7 @@ export default function TeslaModelShell({
       sub:   `from $${model.currentPrice} today`,
       color: upCol,
     },
-    {
-      label: "Enterprise Value",
-      value: fB(M.ev),
-      sub:   `PV FCFs ${fB(M.sumPvFcf)} · PV TV ${fB(M.pvTv)}`,
-      color: "var(--text-1)",
-    },
-    {
-      label: "TV / EV",
-      value: f1(M.tvWeight * 100) + "%",
-      sub:   "Terminal value weight",
-      color: "var(--amber)",
-    },
+    ...exitKpis(M.exit, 2035),
     {
       label: "2035E Revenue",
       value: fB(M.rows[9].totalRev),
@@ -104,7 +94,7 @@ export default function TeslaModelShell({
         </div>
         <div className="model-subline">
           Multi-segment bull case · 6 segments: Core Auto, Energy &amp; Services, Cybercab, FSD OEM, FSD Tesla Owners, PVN ·
-          WACC {fPct(wacc)} · Terminal g {fPct(termG)}
+          WACC {fPct(wacc)} · Exit P/E {exitPE}×
         </div>
       </div>
 
@@ -122,17 +112,7 @@ export default function TeslaModelShell({
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: accent }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>1.5%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={accent} />
 
         <div className="control-group">
           <div className="section-label">View</div>
@@ -168,8 +148,9 @@ export default function TeslaModelShell({
                   <th>Rev Δ</th>
                   <th>EBIT</th>
                   <th>EBIT Margin</th>
+                  <th>Earnings (after tax)</th>
                   <th>FCF</th>
-                  <th>PV of FCF</th>
+                  <th>Net cash</th>
                 </tr>
               </thead>
               <tbody>
@@ -186,50 +167,21 @@ export default function TeslaModelShell({
                       <td style={{ color: "var(--text-2)" }}>{fPct(r.revGrowth)}</td>
                       <td style={{ color: accent }}>{fB(r.ebit)}</td>
                       <td style={{ color: "var(--text-2)" }}>{fPct(r.ebitMargin)}</td>
+                      <td>{fB(r.nopat)}</td>
                       <td style={{ color: fcfNeg ? "var(--red)" : "var(--text-1)", fontWeight: fcfNeg ? 600 : 400 }}>
                         {fcfNeg ? `(${fB(Math.abs(r.fcf))})` : fB(r.fcf)}
                       </td>
-                      <td style={{ color: fcfNeg ? "var(--red-dim)" : "var(--accent)" }}>
-                        {fcfNeg ? `(${fB(Math.abs(r.pvFcf))})` : fB(r.pvFcf)}
-                      </td>
+                      <td style={{ color: "var(--green)" }}>{fB(r.netCash)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={6} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={6} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">EV → Per-Share Value Bridge</div>
-            {[
-              ["Enterprise Value",                   fB(M.ev),                                         "var(--text-1)"],
-              ["(+) Net cash today (9/30/26)",        fB(model.netCash),                                "var(--green)" ],
-              ["Equity Value",                        fB(M.equity),                                     "var(--accent)"],
-              ["÷ Diluted shares",                    model.sharesOut + "B",                            "var(--text-2)"],
-              ["Intrinsic Value / Share",             fShare(M.perShare),                               accent         ],
-              ["Current price reference",             `$${model.currentPrice}`,                         "var(--text-3)"],
-              ["Implied upside / (downside)",         `${M.updown > 0 ? "+" : ""}${f1(M.updown)}%`,    upCol          ],
-              ["10-yr implied CAGR",                  `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`, upCol],
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={2035} wacc={wacc} currentPrice={model.currentPrice} color={accent}
+            note={`Net cash is today's ${fB(model.netCash)} (9/30/26) plus the free cash flow of 2026–2035. Earnings leave out interest on that cash, so each dollar is counted once. Shares stay at ${model.sharesOut}B.`} />
 
           {/* phase legend */}
           <div className="phase-legend">
@@ -243,7 +195,7 @@ export default function TeslaModelShell({
             </div>
             <div className="phase-item">
               <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              2031–2035: Fleet saturation · terminal approach
+              2031–2035: Fleet saturation
             </div>
             <span style={{ fontSize: 11, color: accent }}>★ = Phase 3 start (2031)</span>
           </div>
@@ -336,8 +288,7 @@ export default function TeslaModelShell({
                 color: "var(--purple)",
                 rows: [
                   ["Default WACC", fPct(model.waccDefault)],
-                  ["Default terminal growth", fPct(model.termGrowth)],
-                  ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
+                  ["Default exit P/E", `${model.exitPE}×`],
                   ["Net cash today", `${fB(model.netCash)} (9/30/26)`],
                   ["Current price reference", `$${model.currentPrice}/share`],
                   ["Model last updated", model.lastUpdated],
@@ -363,29 +314,30 @@ export default function TeslaModelShell({
         <div>
           <div className="section-label">Intrinsic Value / Share ($) — Bull Case</div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = terminal growth · Columns = WACC · Highlighted = current sliders
+            Rows = exit P/E · Columns = WACC · The yearly return depends on the exit P/E, not on WACC · Highlighted = current sliders
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="sens-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left" }}>Term g ↓ / WACC →</th>
+                  <th style={{ textAlign: "left" }}>Exit P/E ↓ / WACC →</th>
                   {SENS.waccs.map(w => (
                     <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? accent : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>
                       {fPct(w)}
                     </th>
                   ))}
+                  <th>10-yr CAGR</th>
                 </tr>
               </thead>
               <tbody>
-                {SENS.tgrows.map((tg, ri) => (
-                  <tr key={tg}>
-                    <td style={{ color: Math.abs(tg - termG) < 0.001 ? accent : "var(--text-2)", fontWeight: Math.abs(tg - termG) < 0.001 ? 700 : 400 }}>
-                      {fPct(tg)}
+                {SENS.pes.map((pe, ri) => (
+                  <tr key={pe}>
+                    <td style={{ color: pe === exitPE ? accent : "var(--text-2)", fontWeight: pe === exitPE ? 700 : 400 }}>
+                      {pe}×
                     </td>
                     {SENS.waccs.map((w, ci) => {
                       const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(tg - termG) < 0.001
+                      const sel = Math.abs(w - wacc) < 0.001 && pe === exitPE
                       const cls = sensColor(val, model.currentPrice)
                       return (
                         <td key={w} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
@@ -394,6 +346,7 @@ export default function TeslaModelShell({
                         </td>
                       )
                     })}
+                    <td className={returnClass(SENS.cagrs[ri])}>{fReturn(SENS.cagrs[ri])}</td>
                   </tr>
                 ))}
               </tbody>
@@ -416,8 +369,7 @@ export default function TeslaModelShell({
 
           <div style={{ marginTop: 16, padding: "12px 16px", background: "var(--surface)", borderRadius: 8, border: "1px solid var(--border)", fontSize: 12, color: "var(--text-2)" }}>
             <strong style={{ color: "var(--amber)" }}>Note:</strong> All cells assume the same FCF schedule
-            (bull case). Sensitivity reflects WACC and terminal growth assumptions only.
-            Today's net cash of {fB(model.netCash)} is constant across all cells.
+            (bull case), so only the exit multiple and the discount rate change.
           </div>
         </div>
       )}
@@ -445,8 +397,8 @@ export default function TeslaModelShell({
                 ["FCF source",               "Pre-computed from Excel Consolidated DCF sheet"],
                 ["FY2026–2027",              "Near-zero / negative (investment ramp, fleet capex)"],
                 ["FY2028–2030",              "Cybercab inflection; FCF accelerates sharply"],
-                ["FY2031–2035",              "Fleet saturation; FCF plateaus toward terminal"],
-                ["Terminal FCF (FY2035)",    fB(model.fcfSchedule[9])],
+                ["FY2031–2035",              "Fleet saturation; FCF plateaus"],
+                ["FCF (FY2035)",             fB(model.fcfSchedule[9])],
                 ["Tax rate",                 fPct(model.taxRate)],
               ],
             },
@@ -454,9 +406,9 @@ export default function TeslaModelShell({
               title: "Equity Bridge",
               color: "var(--amber)",
               rows: [
-                ["Diluted shares",           model.sharesOut + "B (constant — no buybacks in model)"],
+                ["Diluted shares",           model.sharesOut + "B (Q3 2026 10-Q, held constant). Leaves out the 423.7M performance shares of the 2025 CEO award, which count only once earned"],
                 ["Net cash today",           `${fB(model.netCash)}: $45.4B cash and short-term investments − $9.3B debt (9/30/26)`],
-                ["Bridge convention",        "Equity = EV + today's net cash. Cash earned in 2026–2035 is already in EV, so it is not added again."],
+                ["Bridge convention",        "2035 price = (exit P/E × 2035 earnings + today's net cash + 2026–2035 FCF) ÷ shares"],
               ],
             },
             {
@@ -464,8 +416,7 @@ export default function TeslaModelShell({
               color: "var(--purple)",
               rows: [
                 ["Default WACC",             fPct(model.waccDefault)],
-                ["Default terminal growth",  fPct(model.termGrowth)],
-                ["Gordon multiple (defaults)", f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth)) + "×"],
+                ["Default exit P/E",         `${model.exitPE}×, on EBIT after tax`],
                 ["Current price reference",  `$${model.currentPrice}/share`],
                 ["Scenario",                 "Single scenario (bull case from Excel model)"],
                 ["Model last updated",       model.lastUpdated],

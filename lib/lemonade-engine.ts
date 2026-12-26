@@ -5,10 +5,13 @@
 //  Primary interactive assumption: lossRatioStart (gross loss ratio
 //  in the first forecast year).  The engine steps it down by
 //  model.lossRatioStepDown per year.  WACC is fixed at model.waccDefault.
-//  Terminal growth remains user-adjustable.
+//  The value is a 2035 exit P/E (exit-value.ts) on net income, which
+//  already includes the investment income on cash and float. So no cash
+//  is added on top: the P/E on that income is what values it.
 // ─────────────────────────────────────────────────────────────────
 
 import type { LemonadeModelConfig } from "./lemonade-models"
+import { exitValue, type ExitValue } from "./exit-value"
 
 export interface LemonadeRow {
   year:             number
@@ -29,7 +32,6 @@ export interface LemonadeRow {
   // ── Cash flow ────────────────────────────────────────────────
   nopat:            number   // NOPAT ($B)
   fcf:              number   // FCF ($B)
-  pvFcf:            number   // PV of FCF discounted to base year ($B)
   shares:           number   // Diluted shares ($B)
 
   // ── Cash build ───────────────────────────────────────────────
@@ -45,22 +47,16 @@ export interface LemonadeRow {
 
 export interface LemonadeResult {
   rows:         LemonadeRow[]
-  pvTv:         number      // PV of terminal value ($B)
-  sumPvFcf:     number      // Sum of PV FCFs yr 1–10 ($B)
-  ev:           number      // Enterprise value ($B)
-  gcObligation: number      // GC quasi-debt deducted from equity ($B)
-  equity:       number      // EV + netCash − gcObligation ($B)
-  perShare:     number      // equity / terminal-year shares
-  updown:       number      // % vs currentPrice
-  tvWeight:     number      // pvTv / ev
-  gordon:       number      // terminal multiple
-  impliedCAGR:  number
+  exit:        ExitValue   // 2035 P/E, price and per-share build-up
+  perShare:    number      // 2035 price discounted at WACC
+  updown:      number      // % vs currentPrice
+  impliedCAGR: number      // yearly return over 10 years
 }
 
 export function runLemonadeDCF(
   model:           LemonadeModelConfig,
   lossRatioStart:  number,   // user-chosen starting gross loss ratio (e.g. 0.68)
-  termG:           number,
+  exitPE:          number,
 ): LemonadeResult {
   const wacc = model.waccDefault   // WACC fixed; only loss ratio is user-adjustable
 
@@ -68,7 +64,7 @@ export function runLemonadeDCF(
     nepSchedule,
     gcCommissionSchedule, opexSchedule, investmentIncomeSchedule,
     sharesSchedule,
-    netCash, currentPrice, gcObligationB,
+    netCash, currentPrice, sharesOut,
     taxRate, lossRatioStepDown, daAddback,
   } = model
 
@@ -101,8 +97,6 @@ export function runLemonadeDCF(
     // FCF: NOPAT + D&A add-back
     const fcf   = nopat + daAddback
 
-    const pvFcf = fcf / Math.pow(1 + wacc, i + 1)
-
     // ── Cash build ────────────────────────────────────────────
     cumFcf += fcf
     const cashBalance = netCash + cumFcf
@@ -119,48 +113,38 @@ export function runLemonadeDCF(
       expenseRatio, combinedRatio,
       investmentIncome: invInc,
       ebit, ebitMargin,
-      nopat, fcf, pvFcf, shares,
+      nopat, fcf, shares,
       cashBalance,
       bookEquity,
       bookEquityPerShare,
     })
   }
 
-  const lastFCF  = rows[9].fcf
-  const gordon   = (1 + termG) / (wacc - termG)
-  const tv       = lastFCF * gordon
-  const pvTv     = tv / Math.pow(1 + wacc, 10)
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-  const ev       = sumPvFcf + pvTv
-  const equity   = ev + netCash - gcObligationB
-  const perShare = equity / rows[9].shares
-
-  const fvYear10    = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = Math.pow(fvYear10 / currentPrice, 0.1) - 1
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].nopat,
+    lastEarnings:  rows[9].nopat,
+    endingShares:  rows[9].shares,
+  })
 
   return {
-    rows, pvTv, sumPvFcf, ev,
-    gcObligation: gcObligationB,
-    equity, perShare,
-    updown:   (perShare / currentPrice - 1) * 100,
-    tvWeight: pvTv / ev,
-    gordon,
-    impliedCAGR,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
 }
 
 export interface LemonadeSensResult {
   lossRatios: number[]
-  tgrows:     number[]
-  grid:       number[][]  // [lossRatio row][termG col] → intrinsic value
+  pes:        number[]
+  grid:       number[][]  // [lossRatio row][exit P/E col] → yearly return
 }
 
 export function buildLemonadeSensitivity(model: LemonadeModelConfig): LemonadeSensResult {
   // Rows: 5 starting loss ratios centred on lossRatioDefault
   const lossRatios = [0.58, 0.63, 0.68, 0.73, 0.78]
-  const tgrows     = [0.020, 0.025, 0.030, 0.035, 0.040]
-  const grid = lossRatios.map(lr =>
-    tgrows.map(tg => Math.round(runLemonadeDCF(model, lr, tg).perShare))
-  )
-  return { lossRatios, tgrows, grid }
+  const pes        = [15, 20, 25, 30, 35]
+  const grid = lossRatios.map(lr => pes.map(pe => runLemonadeDCF(model, lr, pe).impliedCAGR))
+  return { lossRatios, pes, grid }
 }

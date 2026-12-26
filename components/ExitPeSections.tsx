@@ -35,11 +35,12 @@ export function ExitPeSlider({ value, onChange, color, width = 180 }: {
 /** KPI cards: the exit multiple beside today's, and the year-10 share price it gives. */
 export function exitKpis(exit: ExitValue, year: number, curr = "$") {
   const cash = exit.exitCashPerShare
+  const first = year - exit.years + 1
   return [
     {
       label: "Exit P/E",
       value: `${exit.exitPE}×`,
-      sub:   `Today ${exit.currentPE.toFixed(1)}× ${year - 9}E model earnings`,
+      sub:   exit.currentPE > 0 ? `Today ${exit.currentPE.toFixed(1)}× ${first}E model earnings` : `Today: no earnings in ${first}E`,
       color: "var(--amber)",
     },
     {
@@ -74,7 +75,7 @@ export function ExitBridge({ exit, year, wacc, currentPrice, color, note, curr =
     [`Intrinsic value / ${unit}`, fPrice(exit.perShare, curr), color],
     ["Current price", fPrice(currentPrice, curr), "var(--text-3)"],
     ["Implied upside / (downside)", `${exit.updown > 0 ? "+" : ""}${exit.updown.toFixed(1)}%`, upCol],
-    [exit.pvDps > 0 ? "10-yr implied CAGR (dividends included)" : "10-yr implied CAGR", fReturn(exit.impliedCAGR), exit.impliedCAGR > 0 ? "var(--green)" : "var(--red)"],
+    [exit.pvDps > 0 ? `${exit.years}-yr implied CAGR (dividends included)` : `${exit.years}-yr implied CAGR`, fReturn(exit.impliedCAGR), exit.impliedCAGR > 0 ? "var(--green)" : "var(--red)"],
   )
   return (
     <div className="bridge-card">
@@ -90,16 +91,17 @@ export function ExitBridge({ exit, year, wacc, currentPrice, color, note, curr =
   )
 }
 
-function returnClass(r: number) {
+export function returnClass(r: number) {
   return r >= 0.20 ? "sens-cell-green" : r >= 0.10 ? "sens-cell-accent" : r >= 0 ? "sens-cell-amber" : "sens-cell-red"
 }
 
 /** 10-yr implied CAGR for each scenario over a range of exit multiples. */
-export function ExitReturnGrid({ run, exitPE, defaultPE, scenario, columns, marginTop = 0 }: {
+export function ExitReturnGrid({ run, exitPE, defaultPE, scenario, columns, title = "10-yr Implied CAGR by Exit P/E", marginTop = 0 }: {
   run: (scenario: Scenario, exitPE: number) => ExitValue
   exitPE: number; defaultPE: number
   scenario?: Scenario                       // highlighted column, if one is selected
   columns?: Record<Scenario, string>        // column names, if not Bear / Base / Bull
+  title?: string
   marginTop?: number
 }) {
   const steps = defaultPE === CYCLICAL_EXIT_PE ? [10, 12, 15, 18, 20] : [15, 20, 25, 30, 35]
@@ -107,7 +109,7 @@ export function ExitReturnGrid({ run, exitPE, defaultPE, scenario, columns, marg
   const name  = (s: Scenario) => columns?.[s] ?? s.charAt(0).toUpperCase() + s.slice(1)
   return (
     <div style={{ marginTop }}>
-      <div className="section-label">10-yr Implied CAGR by Exit P/E</div>
+      <div className="section-label">{title}</div>
       <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
         Rows = exit P/E · Columns = scenario · The exit P/E also prices the buybacks, where a model has them · Highlighted = current selection
       </div>

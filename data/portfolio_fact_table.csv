@@ -500,6 +500,7 @@ CUSIP: 166764100",SELL,EQUITY,20.0,211.85,4237.0,0.0,CSV-Robinhood,
 2026-06-25,2026-06-26,Robinhood,NFLX,NETFLIX INC,BUY,EQUITY,70.0,70.98,-4968.6,0.0,manual-entry,User-provided brokerage purchase
 2026-06-25,2026-06-25,Schwab IRA,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,14.26,0.0,manual-entry,Cash dividend reinvested same day; user-provided
 2026-06-25,2026-06-25,Schwab IRA,META,META PLATFORMS INC CLASS A,REINVEST,EQUITY,0.0261,546.894,-14.26,0.0,manual-entry,Dividend reinvested into 0.0261 sh META; user-provided
+2026-06-25,2026-06-25,Robinhood,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,4.2,0.0,manual-entry,Cash dividend 8 sh x $0.525; paid in cash and not reinvested
 2026-07-09,2026-07-09,Schwab IRA,TSM,TAIWAN SEMICONDUCTOR M FSPONSORED ADR 1 ADR REPS 5 ORD SHS,DIVIDEND,EQUITY,0.0,0.0,61.06,0.0,manual-entry,Gross ADR dividend; user-provided (Schwab screenshot)
 2026-07-09,2026-07-09,Schwab IRA,TSM,TAIWAN SEMICONDUCTOR M FSPONSORED ADR 1 ADR REPS 5 ORD SHS,FEE,EQUITY,0.0,0.0,-12.82,0.0,manual-entry,Foreign tax withheld on TSM dividend; user-provided
 2026-08-10,2026-08-10,Schwab IRA,DE,DEERE & CO,DIVIDEND,EQUITY,0.0,0.0,16.45,0.0,manual-entry,Cash dividend reinvested same day; user-provided
@@ -509,9 +510,18 @@ CUSIP: 166764100",SELL,EQUITY,20.0,211.85,4237.0,0.0,CSV-Robinhood,
 2026-09-28,2026-09-28,Robinhood,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,4.2,0.0,manual-entry,Cash dividend 8 sh x $0.525 reinvested same day (DRIP); user-provided
 2026-09-28,2026-09-28,Robinhood,META,META PLATFORMS INC CLASS A,REINVEST,EQUITY,0.0058,722.2314,-4.2,0.0,manual-entry,DRIP; user reported ~0.01 sh (Robinhood display rounding); qty derived from $4.20 at Schwab same-day reinvest price
 2026-09-29,2026-09-30,Robinhood,FICO,FAIR ISAAC CORP,BUY,EQUITY,7.0,612.75,-4289.25,0.0,manual-entry,User-provided brokerage purchase
+2026-10-08,2026-10-08,Schwab IRA,TSM,TAIWAN SEMICONDUCTOR M FSPONSORED ADR 1 ADR REPS 5 ORD SHS,DIVIDEND,EQUITY,0.0,0.0,71.26,0.0,manual-entry,Gross ADR dividend 65 sh x $1.096251 (company notice); paid in cash
+2026-10-08,2026-10-08,Schwab IRA,TSM,TAIWAN SEMICONDUCTOR M FSPONSORED ADR 1 ADR REPS 5 ORD SHS,FEE,EQUITY,0.0,0.0,-14.96,0.0,manual-entry,Foreign tax withheld on TSM dividend (65 sh x $0.230213)
 2026-10-23,2026-10-23,Robinhood,,External cash deposit,DEPOSIT,CASH,0,0,5264.47,0.0,manual-entry,Cash contribution; user-provided
 2026-10-28,2026-10-29,Robinhood,NFLX,NETFLIX INC,BUY,EQUITY,70.0,61.635,-4314.45,0.0,manual-entry,User-provided brokerage purchase ($4314.45 total / 70 sh)
+2026-11-03,2026-11-04,Robinhood,PLTR,PLTR 1/15/2027 Put $70.00,OPTION_SELL,OPTION,1.0,0.15,14.95,0.0,manual-entry,Sold 1 contract at $0.15 (broker confirmation); proceeds assume the usual $0.05 fee
+2026-11-09,2026-11-09,Schwab IRA,DE,DEERE & CO,DIVIDEND,EQUITY,0.0,0.0,16.5,0.0,manual-entry,Cash dividend 10.1832 sh x $1.62 reinvested same day
+2026-11-09,2026-11-09,Schwab IRA,DE,DEERE & CO,REINVEST,EQUITY,0.0238,693.2773,-16.5,0.0,manual-entry,Dividend reinvested into 0.0238 sh DE (qty from broker share count; price implied)
 2026-11-19,2026-11-19,Robinhood,,External cash deposit,DEPOSIT,CASH,0,0,1600.0,0.0,manual-entry,Cash contribution; user-provided
 2026-11-19,2026-11-20,Robinhood,ANT,"ANTHROPIC, PBC CLASS A",BUY,EQUITY,1.0,83.0,-83.0,0.0,manual-entry,User-provided brokerage purchase (lot 1 of 3)
 2026-11-19,2026-11-20,Robinhood,ANT,"ANTHROPIC, PBC CLASS A",BUY,EQUITY,9.0,108.0,-972.0,0.0,manual-entry,User-provided brokerage purchase (lot 2 of 3)
 2026-11-19,2026-11-20,Robinhood,ANT,"ANTHROPIC, PBC CLASS A",BUY,EQUITY,15.0,101.3,-1519.5,0.0,manual-entry,User-provided brokerage purchase (lot 3 of 3)
+2026-12-17,2026-12-17,Robinhood,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,4.2,0.0,manual-entry,Cash dividend 8.0058 sh x $0.525; Robinhood paid it before the official 12/22 date and reinvested it (DRIP)
+2026-12-17,2026-12-17,Robinhood,META,META PLATFORMS INC CLASS A,REINVEST,EQUITY,0.005678,739.6971,-4.2,0.0,manual-entry,DRIP; qty is the broker total of 8.011478 sh less the shares already here; price implied because the 9/28 qty was an estimate
+2026-12-22,2026-12-22,Schwab IRA,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,14.29,0.0,manual-entry,Cash dividend 27.2125 sh x $0.525 reinvested same day
+2026-12-22,2026-12-22,Schwab IRA,META,META PLATFORMS INC CLASS A,REINVEST,EQUITY,0.0197,725.3807,-14.29,0.0,manual-entry,Dividend reinvested into 0.0197 sh META (qty from broker share count; price implied)

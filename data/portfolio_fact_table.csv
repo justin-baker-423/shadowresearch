@@ -79,6 +79,7 @@ tx_date,settle_date,account,ticker,description,tx_type,asset_class,quantity,pric
 2021-10-15,2021-10-15,Schwab IRA,,MSFT dividend,DIVIDEND,EQUITY,0,0,1.24,0,PDF-recon,Est from Nov YTD $10.89 vs Sep YTD $9.65
 2021-11-01,2021-11-01,Schwab IRA,QQQ,INVESCO QQQ TRUST,REINVEST,ETF,0.0032,385.15,-1.24,0,PDF-Nov2021-confirmed,QQQ dividend reinvestment confirmed from Nov 2021 transaction page
 2021-11-01,2021-11-03,Schwab IRA,VNM,VANECK VECTORS VIETNAM ETF,SELL,ETF,6.0,19.5,117.0,0,PDF-recon-2021,Not in Jan 2022 stmt; price/date estimated from ~Nov 2021 market
+2021-11-10,2021-11-10,Schwab IRA,,Check deposit into rollover IRA,DEPOSIT,CASH,0.0,0.0,5980.67,0.0,manual-entry,"401k rollover into a separate Schwab IRA; amount from Schwab's deposit notice; its shares and cash moved into this account on 2024-05-23"
 2021-11-15,2021-11-17,Schwab IRA,EEM,ISHARES MSCI EMERGING MARKETS ETF,SELL,ETF,5.0,50.25,251.25,0,PDF-recon-2021,Remaining 5 shares after Aug 2021 partial sell; price/date est ~Nov 2021 market
 2021-12-01,2021-12-03,Schwab IRA,MSFT,MICROSOFT CORP,SELL,EQUITY,4.0075,336.35,1347.57,0,PDF-Dec2021-recon,MSFT 4→0; price from Dec 2021 market; date estimated
 2021-12-01,2021-12-03,Schwab IRA,LMND,LEMONADE INC,BUY,EQUITY,9,42.12,-379.04,0,PDF-Dec2021-recon,"LMND 11→20; cost delta $1,441.19-$1,062.15; date estimated"
@@ -265,12 +266,11 @@ tx_date,settle_date,account,ticker,description,tx_type,asset_class,quantity,pric
 2024-04-25,2024-04-25,Schwab IRA,META,META PLATFORMS INC CLASS A,BUY,ETF,3.0,426.32,-1278.96,0.0,CSV-Schwab,
 2024-04-25,2024-04-25,Schwab IRA,GOOGL,ALPHABET INC. CLASS A,SELL,EQUITY,8.0,152.76,1222.07,0.01,CSV-Schwab,
 2024-05-16,2024-05-16,Schwab IRA,,BANK INT ...524 SCHWAB BANK,INTEREST,EQUITY,0.0,0.0,0.16,0.0,CSV-Schwab,
-2024-05-23,2024-05-23,Schwab IRA,VHT,VANGUARD HEALTH CARE ETF,TRANSFER_IN,ETF,4.0193,267.39,0.0,0.0,CSV-Schwab,
-2024-05-23,2024-05-23,Schwab IRA,ARKG,ARK GENOMIC REVOLUTION ETF,TRANSFER_IN,ETF,3.0,26.29,0.0,0.0,CSV-Schwab,
-2024-05-23,2024-05-23,Schwab IRA,COIN,COINBASE GLOBAL INC CLASS A,TRANSFER_IN,ETF,6.0,328.25,-1969.5,0.0,CSV-Schwab,"401k rollover; actual cost basis ,292.06 total for 12 shares; TRANSFER_IN portion = ,969.50 (was /bin/bash market-price placeholder)"
-2024-05-23,2024-05-23,Schwab IRA,SNOW,SNOWFLAKE INC CLASS A,TRANSFER_IN,EQUITY,4.0,367.445,-1469.78,0.0,CSV-Schwab,"401k rollover; actual cost basis ,382.04 total for 35 shares; TRANSFER_IN portion = ,469.78 (was /bin/bash market-price placeholder)"
-2024-05-23,2024-05-23,Schwab IRA,CIBR,FIRST TRUST NASDAQ CYBRSCRTY ETF,TRANSFER_IN,ETF,21.1572,55.75,0.0,0.0,CSV-Schwab,
-2024-05-23,2024-05-23,Schwab IRA,,JOURNAL FRM ...825,DEPOSIT,CASH,0.0,0.0,145.96,0.0,CSV-Schwab,
+2024-05-23,2024-05-23,Schwab IRA,VHT,VANGUARD HEALTH CARE ETF,TRANSFER_IN,ETF,4.0193,267.39,-1016.89,0.0,CSV-Schwab,401k rollover; actual cost: 4 sh bought for $1011.82 (Schwab trade confirmations) plus $5.07 of reinvested dividends (estimated)
+2024-05-23,2024-05-23,Schwab IRA,ARKG,ARK GENOMIC REVOLUTION ETF,TRANSFER_IN,ETF,3.0,26.29,-220.82,0.0,CSV-Schwab,401k rollover; actual cost: 3 sh at $73.6077 (Schwab trade confirmation)
+2024-05-23,2024-05-23,Schwab IRA,COIN,COINBASE GLOBAL INC CLASS A,TRANSFER_IN,ETF,6.0,231.51,-1969.5,0.0,CSV-Schwab,401k rollover; actual cost: 6 sh at $328.25 (Schwab trade confirmation); price is the market price when the shares moved
+2024-05-23,2024-05-23,Schwab IRA,SNOW,SNOWFLAKE INC CLASS A,TRANSFER_IN,EQUITY,4.0,163.34,-1469.78,0.0,CSV-Schwab,401k rollover; actual cost: 4 sh at $367.4446 (Schwab trade confirmation); price is the market price when the shares moved
+2024-05-23,2024-05-23,Schwab IRA,CIBR,FIRST TRUST NASDAQ CYBRSCRTY ETF,TRANSFER_IN,ETF,21.1572,55.75,-1161.36,0.0,CSV-Schwab,401k rollover; actual cost: 21 sh bought for $1154.04 (Schwab trade confirmations) plus $7.32 of reinvested dividends (estimated)
 2024-05-28,2024-05-28,Schwab IRA,ARKG,ARK GENOMIC REVOLUTION ETF,SELL,ETF,10.0438,25.5192,256.3,0.01,CSV-Schwab,
 2024-05-28,2024-05-28,Schwab IRA,ARKF,ARK FINTECH INNOVATION ETF,SELL,ETF,15.0,27.5301,412.94,0.01,CSV-Schwab,
 2024-05-31,2024-05-31,Schwab IRA,,IRA ROTH CONV,DEPOSIT,CASH,0.0,0.0,0.01,0.0,CSV-Schwab,
@@ -500,6 +500,7 @@ CUSIP: 166764100",SELL,EQUITY,20.0,211.85,4237.0,0.0,CSV-Robinhood,
 2026-06-25,2026-06-26,Robinhood,NFLX,NETFLIX INC,BUY,EQUITY,70.0,70.98,-4968.6,0.0,manual-entry,User-provided brokerage purchase
 2026-06-25,2026-06-25,Schwab IRA,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,14.26,0.0,manual-entry,Cash dividend reinvested same day; user-provided
 2026-06-25,2026-06-25,Schwab IRA,META,META PLATFORMS INC CLASS A,REINVEST,EQUITY,0.0261,546.894,-14.26,0.0,manual-entry,Dividend reinvested into 0.0261 sh META; user-provided
+2026-06-25,2026-06-25,Robinhood,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,4.2,0.0,manual-entry,Cash dividend 8 sh x $0.525; paid in cash and not reinvested
 2026-07-09,2026-07-09,Schwab IRA,TSM,TAIWAN SEMICONDUCTOR M FSPONSORED ADR 1 ADR REPS 5 ORD SHS,DIVIDEND,EQUITY,0.0,0.0,61.06,0.0,manual-entry,Gross ADR dividend; user-provided (Schwab screenshot)
 2026-07-09,2026-07-09,Schwab IRA,TSM,TAIWAN SEMICONDUCTOR M FSPONSORED ADR 1 ADR REPS 5 ORD SHS,FEE,EQUITY,0.0,0.0,-12.82,0.0,manual-entry,Foreign tax withheld on TSM dividend; user-provided
 2026-08-10,2026-08-10,Schwab IRA,DE,DEERE & CO,DIVIDEND,EQUITY,0.0,0.0,16.45,0.0,manual-entry,Cash dividend reinvested same day; user-provided
@@ -509,9 +510,18 @@ CUSIP: 166764100",SELL,EQUITY,20.0,211.85,4237.0,0.0,CSV-Robinhood,
 2026-09-28,2026-09-28,Robinhood,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,4.2,0.0,manual-entry,Cash dividend 8 sh x $0.525 reinvested same day (DRIP); user-provided
 2026-09-28,2026-09-28,Robinhood,META,META PLATFORMS INC CLASS A,REINVEST,EQUITY,0.0058,722.2314,-4.2,0.0,manual-entry,DRIP; user reported ~0.01 sh (Robinhood display rounding); qty derived from $4.20 at Schwab same-day reinvest price
 2026-09-29,2026-09-30,Robinhood,FICO,FAIR ISAAC CORP,BUY,EQUITY,7.0,612.75,-4289.25,0.0,manual-entry,User-provided brokerage purchase
+2026-10-08,2026-10-08,Schwab IRA,TSM,TAIWAN SEMICONDUCTOR M FSPONSORED ADR 1 ADR REPS 5 ORD SHS,DIVIDEND,EQUITY,0.0,0.0,71.26,0.0,manual-entry,Gross ADR dividend 65 sh x $1.096251 (company notice); paid in cash
+2026-10-08,2026-10-08,Schwab IRA,TSM,TAIWAN SEMICONDUCTOR M FSPONSORED ADR 1 ADR REPS 5 ORD SHS,FEE,EQUITY,0.0,0.0,-14.96,0.0,manual-entry,Foreign tax withheld on TSM dividend (65 sh x $0.230213)
 2026-10-23,2026-10-23,Robinhood,,External cash deposit,DEPOSIT,CASH,0,0,5264.47,0.0,manual-entry,Cash contribution; user-provided
 2026-10-28,2026-10-29,Robinhood,NFLX,NETFLIX INC,BUY,EQUITY,70.0,61.635,-4314.45,0.0,manual-entry,User-provided brokerage purchase ($4314.45 total / 70 sh)
+2026-11-03,2026-11-04,Robinhood,PLTR,PLTR 1/15/2027 Put $70.00,OPTION_SELL,OPTION,1.0,0.15,14.95,0.0,manual-entry,Sold 1 contract at $0.15 (broker confirmation); proceeds assume the usual $0.05 fee
+2026-11-09,2026-11-09,Schwab IRA,DE,DEERE & CO,DIVIDEND,EQUITY,0.0,0.0,16.5,0.0,manual-entry,Cash dividend 10.1832 sh x $1.62 reinvested same day
+2026-11-09,2026-11-09,Schwab IRA,DE,DEERE & CO,REINVEST,EQUITY,0.0238,693.2773,-16.5,0.0,manual-entry,Dividend reinvested into 0.0238 sh DE (qty from broker share count; price implied)
 2026-11-19,2026-11-19,Robinhood,,External cash deposit,DEPOSIT,CASH,0,0,1600.0,0.0,manual-entry,Cash contribution; user-provided
 2026-11-19,2026-11-20,Robinhood,ANT,"ANTHROPIC, PBC CLASS A",BUY,EQUITY,1.0,83.0,-83.0,0.0,manual-entry,User-provided brokerage purchase (lot 1 of 3)
 2026-11-19,2026-11-20,Robinhood,ANT,"ANTHROPIC, PBC CLASS A",BUY,EQUITY,9.0,108.0,-972.0,0.0,manual-entry,User-provided brokerage purchase (lot 2 of 3)
 2026-11-19,2026-11-20,Robinhood,ANT,"ANTHROPIC, PBC CLASS A",BUY,EQUITY,15.0,101.3,-1519.5,0.0,manual-entry,User-provided brokerage purchase (lot 3 of 3)
+2026-12-17,2026-12-17,Robinhood,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,4.2,0.0,manual-entry,Cash dividend 8.0058 sh x $0.525; Robinhood paid it before the official 12/22 date and reinvested it (DRIP)
+2026-12-17,2026-12-17,Robinhood,META,META PLATFORMS INC CLASS A,REINVEST,EQUITY,0.005678,739.6971,-4.2,0.0,manual-entry,DRIP; qty is the broker total of 8.011478 sh less the shares already here; price implied because the 9/28 qty was an estimate
+2026-12-22,2026-12-22,Schwab IRA,META,META PLATFORMS INC CLASS A,DIVIDEND,EQUITY,0.0,0.0,14.29,0.0,manual-entry,Cash dividend 27.2125 sh x $0.525 reinvested same day
+2026-12-22,2026-12-22,Schwab IRA,META,META PLATFORMS INC CLASS A,REINVEST,EQUITY,0.0197,725.3807,-14.29,0.0,manual-entry,Dividend reinvested into 0.0197 sh META (qty from broker share count; price implied)

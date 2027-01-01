@@ -63,15 +63,28 @@ async function fetchOHLC(
   interval: '1d' | '1wk',
 ): Promise<OHLC> {
   try {
-    const rows = await yf.historical(ticker, {
+    const { quotes, events } = await yf.chart(ticker, {
       period1:  from.toISOString().slice(0, 10),
-      period2:  to.toISOString().slice(0, 10),
+      period2:  new Date().toISOString().slice(0, 10),   // through today, so no later split is missed
       interval,
-    }) as Array<{ date: Date; adjClose?: number; close: number }>
+      events:   'split',
+    }) as {
+      quotes:  Array<{ date: Date; adjclose?: number | null; close: number | null }>
+      events?: { splits?: Array<{ date: Date; numerator: number; denominator: number }> }
+    }
+
+    // Yahoo divides every price before a stock split by the split ratio. The
+    // ledger records the shares held on the day, so multiply the ratio back in
+    // to get the price those shares traded at.
+    const splits      = events?.splits ?? []
+    const splitFactor = (date: Date) =>
+      splits.reduce((f, s) => (s.date > date ? f * (s.numerator / s.denominator) : f), 1)
+
+    const rows = quotes.filter(r => r.close != null && r.date <= to)
 
     return {
       timestamps: rows.map(r => r.date.getTime()),
-      closes:     rows.map(r => r.adjClose ?? r.close),
+      closes:     rows.map(r => (r.adjclose ?? r.close!) * splitFactor(r.date)),
     }
   } catch {
     return { timestamps: [], closes: [] }
@@ -101,6 +114,7 @@ function buildShareTimelines(transactions: Transaction[]): Map<string, ShareEven
 
     if (BUY_TYPES.has(tx.txType))       next += tx.quantity
     else if (SELL_TYPES.has(tx.txType)) next -= tx.quantity
+    else if (tx.txType === 'SPLIT')     next += tx.quantity   // shares the split added
     else continue
 
     next = Math.max(0, next)
@@ -130,7 +144,8 @@ function sharesAtTs(timeline: ShareEvent[], ts: number): number {
 // Only flows that bring *new money* from outside the portfolio count:
 //   BUY          → +cost  (tx.amount is negative, so -tx.amount is positive)
 //   SELL         → -proceeds  (-tx.amount, since tx.amount is positive)
-//   TRANSFER_IN  → +value  (amount=0 in source, use qty × price as cost basis)
+//   TRANSFER_IN  → +value  (qty × price, the market price when the shares moved;
+//                           amount holds what they originally cost)
 //   REINVEST     → 0  (dividends reinvested stay inside the portfolio)
 //
 // This follows the GIPS / Modified-Dietz Daily Valuation approach: each
@@ -153,7 +168,8 @@ function buildCashFlowMap(transactions: Transaction[]): Map<string, number> {
       // amount is positive (cash inflow = money out of portfolio) → CF = -proceeds
       cf = -tx.amount
     } else if (tx.txType === 'TRANSFER_IN') {
-      // amount = 0 in source; use qty × cost-per-share as the value transferred in
+      // price is the market price when the shares moved. Using their original cost
+      // would book every gain or loss from before the move on that one day.
       cf = tx.quantity * tx.price
     }
     // REINVEST: intentionally 0 (internal flow)

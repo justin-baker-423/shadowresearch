@@ -79,6 +79,7 @@ tx_date,settle_date,account,ticker,description,tx_type,asset_class,quantity,pric
 2021-10-15,2021-10-15,Schwab IRA,,MSFT dividend,DIVIDEND,EQUITY,0,0,1.24,0,PDF-recon,Est from Nov YTD $10.89 vs Sep YTD $9.65
 2021-11-01,2021-11-01,Schwab IRA,QQQ,INVESCO QQQ TRUST,REINVEST,ETF,0.0032,385.15,-1.24,0,PDF-Nov2021-confirmed,QQQ dividend reinvestment confirmed from Nov 2021 transaction page
 2021-11-01,2021-11-03,Schwab IRA,VNM,VANECK VECTORS VIETNAM ETF,SELL,ETF,6.0,19.5,117.0,0,PDF-recon-2021,Not in Jan 2022 stmt; price/date estimated from ~Nov 2021 market
+2021-11-10,2021-11-10,Schwab IRA,,Check deposit into rollover IRA,DEPOSIT,CASH,0.0,0.0,5980.67,0.0,manual-entry,"401k rollover into a separate Schwab IRA; amount from Schwab's deposit notice; its shares and cash moved into this account on 2024-05-23"
 2021-11-15,2021-11-17,Schwab IRA,EEM,ISHARES MSCI EMERGING MARKETS ETF,SELL,ETF,5.0,50.25,251.25,0,PDF-recon-2021,Remaining 5 shares after Aug 2021 partial sell; price/date est ~Nov 2021 market
 2021-12-01,2021-12-03,Schwab IRA,MSFT,MICROSOFT CORP,SELL,EQUITY,4.0075,336.35,1347.57,0,PDF-Dec2021-recon,MSFT 4→0; price from Dec 2021 market; date estimated
 2021-12-01,2021-12-03,Schwab IRA,LMND,LEMONADE INC,BUY,EQUITY,9,42.12,-379.04,0,PDF-Dec2021-recon,"LMND 11→20; cost delta $1,441.19-$1,062.15; date estimated"
@@ -265,12 +266,11 @@ tx_date,settle_date,account,ticker,description,tx_type,asset_class,quantity,pric
 2024-04-25,2024-04-25,Schwab IRA,META,META PLATFORMS INC CLASS A,BUY,ETF,3.0,426.32,-1278.96,0.0,CSV-Schwab,
 2024-04-25,2024-04-25,Schwab IRA,GOOGL,ALPHABET INC. CLASS A,SELL,EQUITY,8.0,152.76,1222.07,0.01,CSV-Schwab,
 2024-05-16,2024-05-16,Schwab IRA,,BANK INT ...524 SCHWAB BANK,INTEREST,EQUITY,0.0,0.0,0.16,0.0,CSV-Schwab,
-2024-05-23,2024-05-23,Schwab IRA,VHT,VANGUARD HEALTH CARE ETF,TRANSFER_IN,ETF,4.0193,267.39,0.0,0.0,CSV-Schwab,
-2024-05-23,2024-05-23,Schwab IRA,ARKG,ARK GENOMIC REVOLUTION ETF,TRANSFER_IN,ETF,3.0,26.29,0.0,0.0,CSV-Schwab,
+2024-05-23,2024-05-23,Schwab IRA,VHT,VANGUARD HEALTH CARE ETF,TRANSFER_IN,ETF,4.0193,267.39,-1016.89,0.0,CSV-Schwab,401k rollover; actual cost: 4 sh bought for $1011.82 (Schwab trade confirmations) plus $5.07 of reinvested dividends (estimated)
+2024-05-23,2024-05-23,Schwab IRA,ARKG,ARK GENOMIC REVOLUTION ETF,TRANSFER_IN,ETF,3.0,26.29,-220.82,0.0,CSV-Schwab,401k rollover; actual cost: 3 sh at $73.6077 (Schwab trade confirmation)
 2024-05-23,2024-05-23,Schwab IRA,COIN,COINBASE GLOBAL INC CLASS A,TRANSFER_IN,ETF,6.0,328.25,-1969.5,0.0,CSV-Schwab,"401k rollover; actual cost basis ,292.06 total for 12 shares; TRANSFER_IN portion = ,969.50 (was /bin/bash market-price placeholder)"
 2024-05-23,2024-05-23,Schwab IRA,SNOW,SNOWFLAKE INC CLASS A,TRANSFER_IN,EQUITY,4.0,367.445,-1469.78,0.0,CSV-Schwab,"401k rollover; actual cost basis ,382.04 total for 35 shares; TRANSFER_IN portion = ,469.78 (was /bin/bash market-price placeholder)"
-2024-05-23,2024-05-23,Schwab IRA,CIBR,FIRST TRUST NASDAQ CYBRSCRTY ETF,TRANSFER_IN,ETF,21.1572,55.75,0.0,0.0,CSV-Schwab,
-2024-05-23,2024-05-23,Schwab IRA,,JOURNAL FRM ...825,DEPOSIT,CASH,0.0,0.0,145.96,0.0,CSV-Schwab,
+2024-05-23,2024-05-23,Schwab IRA,CIBR,FIRST TRUST NASDAQ CYBRSCRTY ETF,TRANSFER_IN,ETF,21.1572,55.75,-1161.36,0.0,CSV-Schwab,401k rollover; actual cost: 21 sh bought for $1154.04 (Schwab trade confirmations) plus $7.32 of reinvested dividends (estimated)
 2024-05-28,2024-05-28,Schwab IRA,ARKG,ARK GENOMIC REVOLUTION ETF,SELL,ETF,10.0438,25.5192,256.3,0.01,CSV-Schwab,
 2024-05-28,2024-05-28,Schwab IRA,ARKF,ARK FINTECH INNOVATION ETF,SELL,ETF,15.0,27.5301,412.94,0.01,CSV-Schwab,
 2024-05-31,2024-05-31,Schwab IRA,,IRA ROTH CONV,DEPOSIT,CASH,0.0,0.0,0.01,0.0,CSV-Schwab,

@@ -1,13 +1,11 @@
 // ─────────────────────────────────────────────────────────────────
-//  lemonade-engine.ts  —  Pure calculation functions for the
-//  Lemonade IFP-driven DCF.  No React.
+//  lemonade-engine.ts  —  Pure calculation for the Lemonade model.
+//  No React. Ten forecast years after model.baseYear.
 //
-//  Primary interactive assumption: lossRatioStart (gross loss ratio
-//  in the first forecast year).  The engine steps it down by
-//  model.lossRatioStepDown per year.  WACC is fixed at model.waccDefault.
-//  The value is a 2035 exit P/E (exit-value.ts) on net income, which
-//  already includes the investment income on cash and float. So no cash
-//  is added on top: the P/E on that income is what values it.
+//  Interactive: claims ratio in the last year, exit P/E, premium won
+//  per $1 of marketing, and the share of premium kept each year.
+//  Net income includes investment income, so cash is not added to the
+//  exit value: the P/E on that income is what values it.
 // ─────────────────────────────────────────────────────────────────
 
 import type { LemonadeModelConfig } from "./lemonade-models"
@@ -15,136 +13,135 @@ import { exitValue, type ExitValue } from "./exit-value"
 
 export interface LemonadeRow {
   year:             number
+  ifp:              number   // in-force premium, year-end ($B)
+  gep:              number   // gross earned premium
+  nep:              number   // net earned premium, after reinsurers
+  claims:           number   // net claims
+  lossRatio:        number   // claims ÷ nep
 
-  // ── P&L waterfall ────────────────────────────────────────────
-  ifp:              number   // In-Force Premium ($B)
-  nep:              number   // Net Earned Premium ($B)
-  lossAndLae:       number   // Net Loss & LAE ($B)
-  lossRatio:        number   // lossAndLae / nep (decimal)
-  gcCommission:     number   // GC synthetic commission ($B)
-  opex:             number   // Operating expenses ($B)
-  expenseRatio:     number   // (gcCommission + opex) / nep (decimal)
-  combinedRatio:    number   // lossRatio + expenseRatio (decimal)
-  investmentIncome: number   // Investment income on float ($B)
-  ebit:             number   // EBIT ($B)
-  ebitMargin:       number   // ebit / nep (decimal)
+  premiumWon:       number   // new premium needed: growth plus replacing lost premium
+  marketing:        number   // premiumWon ÷ premium per dollar, plus financing cost
+  taxCommission:    number   // premium taxes and agent commissions, net of reinsurers' share
+  paymentFees:      number
+  policyOps:        number   // policy staff, data and services
+  sellingCosts:     number   // the three lines above
+  overhead:         number
+  totalCosts:       number   // marketing + sellingCosts + overhead
+  costRatio:        number   // totalCosts ÷ gep
+  combinedRatio:    number   // lossRatio + costRatio
 
-  // ── Cash flow ────────────────────────────────────────────────
-  nopat:            number   // NOPAT ($B)
-  fcf:              number   // FCF ($B)
-  shares:           number   // Diluted shares ($B)
-
-  // ── Cash build ───────────────────────────────────────────────
-  cashBalance:      number   // Starting net cash + cumulative FCFs received ($B)
-
-  // ── Book equity (balance sheet stockholders' equity) ─────────
-  // bookEquity[i] = baseBookEquity + sum(nopat[0..i])
-  // Increases each year by net income (NOPAT); no dividends paid.
-  // Excludes SBC add-back and share-issuance proceeds.
-  bookEquity:       number   // Stockholders' equity at year-end ($B)
-  bookEquityPerShare: number // bookEquity / diluted shares ($/share)
+  reinsurerIncome:  number   // ceding commission
+  otherIncome:      number   // investment income plus commission and other income
+  preTax:           number
+  netIncome:        number
+  netMargin:        number   // netIncome ÷ gep
+  shares:           number   // billions
+  bookEquity:       number   // last reported equity plus net income; excludes stock pay
 }
 
 export interface LemonadeResult {
-  rows:         LemonadeRow[]
-  exit:        ExitValue   // 2035 P/E, price and per-share build-up
-  perShare:    number      // 2035 price discounted at WACC
+  rows:        LemonadeRow[]
+  exit:        ExitValue
+  perShare:    number      // exit price discounted at WACC
   updown:      number      // % vs currentPrice
   impliedCAGR: number      // yearly return over 10 years
 }
 
-export function runLemonadeDCF(
-  model:           LemonadeModelConfig,
-  lossRatioStart:  number,   // user-chosen starting gross loss ratio (e.g. 0.68)
-  exitPE:          number,
-): LemonadeResult {
-  const wacc = model.waccDefault   // WACC fixed; only loss ratio is user-adjustable
+export interface LemonadeOverrides {
+  premiumPerDollar?: number
+  retention?:        number
+}
 
-  const {
-    nepSchedule,
-    gcCommissionSchedule, opexSchedule, investmentIncomeSchedule,
-    sharesSchedule,
-    netCash, currentPrice, sharesOut,
-    taxRate, lossRatioStepDown, daAddback,
-  } = model
+export function runLemonadeDCF(
+  model:    LemonadeModelConfig,
+  lossRatioEnd: number,    // claims ratio in the last year
+  exitPE:   number,
+  { premiumPerDollar = model.premiumPerDollar, retention = model.retention }: LemonadeOverrides = {},
+): LemonadeResult {
+  const n    = model.ifpGrowth.length
+  const glide = (from: number, to: number, i: number) => from + (to - from) * i / (n - 1)
 
   const rows: LemonadeRow[] = []
-  let cumFcf    = 0
+  let ifp        = model.baseIfp
+  let overhead   = model.baseOverhead
+  let policyOps  = model.basePolicyOps
+  let shares     = model.sharesOut
   let bookEquity = model.baseBookEquity
 
-  for (let i = 0; i < 10; i++) {
-    const ifp    = model.ifpSchedule[i]
-    const nep    = nepSchedule[i]
-    const gcComm = gcCommissionSchedule[i]
-    const opex   = opexSchedule[i]
-    const invInc = investmentIncomeSchedule[i]
-    const shares = sharesSchedule[i]
+  for (let i = 0; i < n; i++) {
+    const opening = ifp
+    ifp = opening * (1 + model.ifpGrowth[i])
+    const gep     = model.earnedRatio * (opening + ifp) / 2
+    const cession = glide(model.cessionStart, model.cessionEnd, i)
+    const nep     = gep * (1 - cession)
 
-    // ── Dynamic loss ratio ────────────────────────────────────
-    const lossRatio = Math.max(0, lossRatioStart - i * lossRatioStepDown)
-    const lae       = nep * lossRatio
+    const lossRatio = glide(model.lossRatioStart, lossRatioEnd, i)
+    const claims    = nep * lossRatio
 
-    // ── P&L waterfall ─────────────────────────────────────────
-    const expenseRatio  = (gcComm + opex) / nep
-    const combinedRatio = lossRatio + expenseRatio
-    const ebit          = nep - lae - gcComm - opex + invInc
-    const ebitMargin    = ebit / nep
+    const premiumWon    = Math.max(0, ifp - opening * retention)
+    const marketing     = premiumWon / premiumPerDollar + model.financingCost[i]
+    const taxCommission = gep * (1 - cession) * model.taxAndCommissionRate
+    const paymentFees   = gep * glide(model.paymentFeeStart, model.paymentFeeEnd, i)
+    policyOps *= 1 + model.policyOpsGrowth
+    overhead  *= 1 + model.overheadGrowth
+    const sellingCosts  = taxCommission + paymentFees + policyOps
+    const totalCosts    = marketing + sellingCosts + overhead
+    const costRatio     = totalCosts / gep
 
-    // NOPAT: full loss recognised when negative (no DTA benefit);
-    // positive years: EBIT × (1 − tax)
-    const nopat = ebit < 0 ? ebit : ebit * (1 - taxRate)
+    const reinsurerIncome = gep * cession * model.cedingCommission
+    const otherIncome     = gep * (model.investmentIncomeRate + model.sideIncomeRate)
+    const preTax    = nep + reinsurerIncome + otherIncome - claims - totalCosts
+    const netIncome = preTax > 0 ? preTax * (1 - model.taxRate) : preTax
 
-    // FCF: NOPAT + D&A add-back
-    const fcf   = nopat + daAddback
-
-    // ── Cash build ────────────────────────────────────────────
-    cumFcf += fcf
-    const cashBalance = netCash + cumFcf
-
-    // ── Book equity ───────────────────────────────────────────
-    bookEquity += nopat
-    const bookEquityPerShare = bookEquity / shares
+    shares     *= 1 + model.dilution[i]
+    bookEquity += netIncome
 
     rows.push({
-      year: 2026 + i,
-      ifp, nep,
-      lossAndLae: lae, lossRatio,
-      gcCommission: gcComm, opex,
-      expenseRatio, combinedRatio,
-      investmentIncome: invInc,
-      ebit, ebitMargin,
-      nopat, fcf, shares,
-      cashBalance,
-      bookEquity,
-      bookEquityPerShare,
+      year: model.baseYear + 1 + i,
+      ifp, gep, nep, claims, lossRatio,
+      premiumWon, marketing, taxCommission, paymentFees, policyOps, sellingCosts,
+      overhead, totalCosts, costRatio, combinedRatio: lossRatio + costRatio,
+      reinsurerIncome, otherIncome, preTax, netIncome, netMargin: netIncome / gep,
+      shares, bookEquity,
     })
   }
 
+  const last = rows[n - 1]
   const exit = exitValue({
-    exitPE, wacc, currentPrice, sharesOut,
-    firstEarnings: rows[0].nopat,
-    lastEarnings:  rows[9].nopat,
-    endingShares:  rows[9].shares,
+    exitPE,
+    wacc:          model.waccDefault,
+    currentPrice:  model.currentPrice,
+    sharesOut:     model.sharesOut,
+    firstEarnings: rows[0].netIncome,
+    lastEarnings:  last.netIncome,
+    endingShares:  last.shares,
+    years:         n,
   })
 
-  return {
-    rows, exit,
-    perShare:    exit.perShare,
-    updown:      exit.updown,
-    impliedCAGR: exit.impliedCAGR,
-  }
+  return { rows, exit, perShare: exit.perShare, updown: exit.updown, impliedCAGR: exit.impliedCAGR }
 }
 
 export interface LemonadeSensResult {
   lossRatios: number[]
   pes:        number[]
-  grid:       number[][]  // [lossRatio row][exit P/E col] → yearly return
+  claimsGrid: number[][]   // [loss ratio][exit P/E] → yearly return
+  yields:     number[]
+  retentions: number[]
+  growthGrid: number[][]   // [premium per $1][retention] → yearly return
 }
 
-export function buildLemonadeSensitivity(model: LemonadeModelConfig): LemonadeSensResult {
-  // Rows: 5 starting loss ratios centred on lossRatioDefault
-  const lossRatios = [0.58, 0.63, 0.68, 0.73, 0.78]
+/** claimsGrid moves with the marketing sliders, growthGrid with the claims and P/E sliders. */
+export function buildLemonadeSensitivity(
+  model: LemonadeModelConfig, lossRatioEnd: number, exitPE: number, overrides: LemonadeOverrides = {},
+): LemonadeSensResult {
+  const lossRatios = [0.63, 0.66, 0.69, 0.72, 0.75]
   const pes        = [15, 20, 25, 30, 35]
-  const grid = lossRatios.map(lr => pes.map(pe => runLemonadeDCF(model, lr, pe).impliedCAGR))
-  return { lossRatios, pes, grid }
+  const yields     = [2.0, 2.4, 3.0, 3.5, 4.0]
+  const retentions = [0.82, 0.86, 0.90, 0.94]
+  return {
+    lossRatios, pes, yields, retentions,
+    claimsGrid: lossRatios.map(lr => pes.map(pe => runLemonadeDCF(model, lr, pe, overrides).impliedCAGR)),
+    growthGrid: yields.map(y => retentions.map(r =>
+      runLemonadeDCF(model, lossRatioEnd, exitPE, { premiumPerDollar: y, retention: r }).impliedCAGR)),
+  }
 }

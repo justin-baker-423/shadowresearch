@@ -3,13 +3,15 @@
 //  Tesla multi-segment DCF.  No React.
 //
 //  FCF per year is stored in the model config (pre-computed from
-//  Excel).  The engine re-discounts those FCFs at the chosen WACC
-//  and computes the terminal value at the chosen termG.
-//  EBIT is derived from segment revenues × segment EBIT margins and
-//  is used for display only.
+//  Excel). Earnings are EBIT (segment revenues × segment margins) after
+//  tax. The value is a 2035 exit P/E (exit-value.ts):
+//    2035 price = (exitPE × earnings + today's net cash + 2026–35 FCF)
+//                 ÷ shares
+//  Earnings exclude interest on the cash, so the cash is added once.
 // ─────────────────────────────────────────────────────────────────
 
 import type { TeslaModelConfig } from "./tesla-models"
+import { exitValue, type ExitValue } from "./exit-value"
 
 export interface TeslaRow {
   year:           number
@@ -25,37 +27,34 @@ export interface TeslaRow {
   // Consolidated P&L (display)
   ebit:           number    // sum of segment EBITs ($B)
   ebitMargin:     number    // EBIT / totalRev
+  nopat:          number    // EBIT after tax ($B), the earnings the exit P/E applies to
   // Cash flow
   fcf:            number    // pre-computed from Excel ($B)
-  pvFcf:          number    // discounted at chosen WACC ($B)
+  netCash:        number    // today's net cash plus FCF to date ($B)
 }
 
 export interface TeslaResult {
   rows:        TeslaRow[]
-  pvTv:        number       // PV of terminal value ($B)
-  sumPvFcf:    number       // sum of PV FCFs yr 1–10 ($B)
-  ev:          number       // enterprise value ($B)
-  equity:      number       // EV + netCash ($B)
-  perShare:    number       // equity / sharesOut
+  exit:        ExitValue    // 2035 P/E, price and per-share build-up
+  perShare:    number       // 2035 price discounted at WACC
   updown:      number       // % vs currentPrice
-  tvWeight:    number       // pvTv / ev
-  gordon:      number       // terminal multiple
-  impliedCAGR: number       // fair value accreted at WACC ÷ current price
+  impliedCAGR: number       // yearly return over 10 years
 }
 
 export function runTeslaDCF(
-  model: TeslaModelConfig,
-  wacc:  number,
-  termG: number,
+  model:  TeslaModelConfig,
+  wacc:   number,
+  exitPE: number,
 ): TeslaResult {
   const { segmentRevenue: seg, totalRevenue, fcfSchedule,
-          ebitMargins: em, sharesOut, netCash, currentPrice } = model
+          ebitMargins: em, sharesOut, taxRate, currentPrice } = model
 
   // Derive base total revenue (implied FY2025) for first-year growth calc
   // FY2025 total ≈ Core Auto $97B + Energy $10B = $107B per Excel assumptions sheet
   const baseTotal = 107.0
 
   const rows: TeslaRow[] = []
+  let netCash = model.netCash
 
   for (let i = 0; i < 10; i++) {
     const coreAutoRev    = seg.coreAuto[i]
@@ -79,51 +78,44 @@ export function runTeslaDCF(
       pvnRev         * em.pvn
 
     const fcf   = fcfSchedule[i]
-    const pvFcf = fcf / Math.pow(1 + wacc, i + 1)
+    netCash += fcf
 
     rows.push({
       year: 2026 + i,
       coreAutoRev, energyRev, cybercabRev, fsdOemRev, fsdTeslaRev, pvnRev,
       totalRev, revGrowth, ebit,
       ebitMargin: totalRev > 0 ? ebit / totalRev : 0,
-      fcf, pvFcf,
+      nopat: ebit * (1 - taxRate), fcf, netCash,
     })
   }
 
-  const lastFCF  = rows[9].fcf
-  const gordon   = (1 + termG) / (wacc - termG)
-  const tv       = lastFCF * gordon
-  const pvTv     = tv / Math.pow(1 + wacc, 10)
-  const sumPvFcf = rows.reduce((s, r) => s + r.pvFcf, 0)
-  const ev       = sumPvFcf + pvTv
-
-  // Only today's net cash is added: future cash is the FCF already in EV
-  const equity   = ev + netCash
-  const perShare = equity / sharesOut
-
-  const fvYear10    = perShare * Math.pow(1 + wacc, 10)
-  const impliedCAGR = Math.pow(fvYear10 / currentPrice, 0.1) - 1
+  const exit = exitValue({
+    exitPE, wacc, currentPrice, sharesOut,
+    firstEarnings: rows[0].nopat,
+    lastEarnings:  rows[9].nopat,
+    endingShares:  sharesOut,
+    endingNetCash: netCash,
+  })
 
   return {
-    rows, pvTv, sumPvFcf, ev, equity, perShare,
-    updown:   (perShare / currentPrice - 1) * 100,
-    tvWeight: pvTv / ev,
-    gordon,
-    impliedCAGR,
+    rows, exit,
+    perShare:    exit.perShare,
+    updown:      exit.updown,
+    impliedCAGR: exit.impliedCAGR,
   }
 }
 
 export interface TeslaSensResult {
-  waccs:  number[]
-  tgrows: number[]
-  grid:   number[][]   // [termG row][wacc col] → intrinsic value per share
+  waccs: number[]
+  pes:   number[]
+  grid:  number[][]   // [exit P/E row][wacc col] → value per share today
+  cagrs: number[]     // yearly return for each exit P/E (WACC does not change it)
 }
 
 export function buildTeslaSensitivity(model: TeslaModelConfig): TeslaSensResult {
   const waccs  = [0.08, 0.09, 0.10, 0.11, 0.12]
-  const tgrows = [0.020, 0.025, 0.030, 0.035, 0.040]
-  const grid   = tgrows.map(tg =>
-    waccs.map(w => Math.round(runTeslaDCF(model, w, tg).perShare))
-  )
-  return { waccs, tgrows, grid }
+  const pes    = [15, 20, 25, 30, 35]
+  const grid   = pes.map(pe => waccs.map(w => Math.round(runTeslaDCF(model, w, pe).perShare)))
+  const cagrs  = pes.map(pe => runTeslaDCF(model, model.waccDefault, pe).impliedCAGR)
+  return { waccs, pes, grid, cagrs }
 }

@@ -2,6 +2,7 @@
 import { useState, useMemo } from "react"
 import type { AnthropicModelConfig, AnthropicScenario } from "@/lib/anthropic-models"
 import { runAnthropicDCF, buildAnthropicSensitivity, buildAnthropicGrowthSens, buildAnthropicChannelSens } from "@/lib/anthropic-engine"
+import { ExitBridge, ExitPeSlider, ExitReturnGrid, exitKpis, returnClass } from "@/components/ExitPeSections"
 
 const SC_COLORS: Record<AnthropicScenario, { color: string; dim: string }> = {
   bear: { color: "var(--red)",    dim: "var(--red-dim)"    },
@@ -21,19 +22,19 @@ export default function AnthropicModelShell({ model, priceSource }: {
 }) {
   const [sc,     setSc]     = useState<AnthropicScenario>("base")
   const [wacc,   setWacc]   = useState(model.waccDefault)
-  const [termG,  setTermG]  = useState(model.termGrowth)
+  const [exitPE, setExitPE] = useState(model.exitPE)
   const [margin, setMargin] = useState(model.netMarginDefault)
   const [extG,   setExtG]   = useState(model.scenarios.bull.extGrowth)
   const [chEnd,  setChEnd]  = useState(model.channelFee.end)
   const [tab,    setTab]    = useState<"model" | "sensitivity" | "assumptions">("model")
 
   const extOverride = sc === "bull" ? extG : undefined
-  const M    = useMemo(() => runAnthropicDCF(model, sc, wacc, termG, margin, extOverride, chEnd), [model, sc, wacc, termG, margin, extOverride, chEnd])
-  const SENS = useMemo(() => buildAnthropicSensitivity(model, sc, termG, extOverride, chEnd), [model, sc, termG, extOverride, chEnd])
-  const GSENS = useMemo(() => buildAnthropicGrowthSens(model, wacc, termG, margin, chEnd), [model, wacc, termG, margin, chEnd])
-  const CSENS = useMemo(() => buildAnthropicChannelSens(model, sc, wacc, termG, margin, extOverride), [model, sc, wacc, termG, margin, extOverride])
+  const M    = useMemo(() => runAnthropicDCF(model, sc, wacc, exitPE, margin, extOverride, chEnd), [model, sc, wacc, exitPE, margin, extOverride, chEnd])
+  const SENS = useMemo(() => buildAnthropicSensitivity(model, sc, extOverride, chEnd), [model, sc, extOverride, chEnd])
+  const GSENS = useMemo(() => buildAnthropicGrowthSens(model, wacc, exitPE, margin, chEnd), [model, wacc, exitPE, margin, chEnd])
+  const CSENS = useMemo(() => buildAnthropicChannelSens(model, sc, wacc, exitPE, margin, extOverride), [model, sc, wacc, exitPE, margin, extOverride])
   // Underlying-margin path (no breakeven years), for the price-of-the-moat comparison
-  const U    = useMemo(() => runAnthropicDCF(model, "base", wacc, termG, margin, undefined, chEnd), [model, wacc, termG, margin, chEnd])
+  const U    = useMemo(() => runAnthropicDCF(model, "base", wacc, exitPE, margin, undefined, chEnd), [model, wacc, exitPE, margin, chEnd])
   const CF   = model.channelFee
 
   const scColors = SC_COLORS[sc]
@@ -56,7 +57,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
       color: upCol,
     },
     {
-      label: "10-yr Implied CAGR",
+      label: `${M.exit.years}-yr Implied CAGR`,
       value: `${sgn(M.impliedCAGR)}${f1(M.impliedCAGR * 100)}%`,
       sub:   `${M.impliedCAGR >= model.hurdle ? "Clears" : "Fails"} the ${fPct(model.hurdle)} hurdle`,
       color: hurdleCol,
@@ -67,18 +68,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
       sub:   `${M.hurdlePrice >= model.currentPrice ? "Above" : "Below"} today's $${model.currentPrice}`,
       color: M.hurdlePrice >= model.currentPrice ? "var(--green)" : "var(--amber)",
     },
-    {
-      label: "Intrinsic Equity Value",
-      value: fUsdB(M.equity),
-      sub:   `PV earnings ${fUsdB(M.sumPvFcf)} · PV TV ${fUsdB(M.pvTv)} · cash ${fUsdB(netCash)}`,
-      color: scColors.color,
-    },
-    {
-      label: "Implied 2036 Exit P/E",
-      value: f1(M.exitPE) + "×",
-      sub:   `on 2036E net income of ${fUsdB(r2036.ni)}`,
-      color: "var(--text-1)",
-    },
+    ...exitKpis(M.exit, M.lastYear),
     {
       label: "2036E Net Margin",
       value: fPct(r2036.netM),
@@ -95,7 +85,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
           <div className="model-ticker-badge" style={{ background: accent }}>
             {model.ticker}
           </div>
-          <div className="model-header-label">{model.name} · {model.exchange} · Compute-Driven Underlying-Economics DCF</div>
+          <div className="model-header-label">{model.name} · {model.exchange} · Compute-Driven Underlying Economics</div>
         </div>
         <div className="model-subline">
           Base year {model.baseYear}E · Revenue ~{fUsdB(model.baseRevenue)} (Oct-26 run-rate ~$81B) ·{" "}
@@ -119,7 +109,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
         <div className="model-subline">
           {cap(sc)} case = {A.label}
           {sc === "bull" && <> · {fPct(extG)}/yr revenue growth 2037–{2036 + A.extYears}</>}
-          {" "}· then {fPct(termG)} forever · WACC {fPct(wacc)} · FCF ≈ net income
+          {" "}· exit in {M.lastYear} at {exitPE}× earnings · WACC {fPct(wacc)} · FCF ≈ net income
         </div>
       </div>
 
@@ -148,17 +138,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
           </div>
         </div>
 
-        <div className="control-group">
-          <div className="section-label">Terminal growth: {fPct(termG)}</div>
-          <input
-            type="range" min={1.5} max={5} step={0.5} value={termG * 100}
-            onChange={e => setTermG(Number(e.target.value) / 100)}
-            style={{ width: 150, accentColor: scColors.color }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 150 }}>
-            <span>1.5%</span><span>5%</span>
-          </div>
-        </div>
+        <ExitPeSlider value={exitPE} onChange={setExitPE} color={scColors.color} width={150} />
 
         <div className="control-group">
           <div className="section-label">Underlying net margin: {fPct(margin)}</div>
@@ -243,7 +223,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
                   <th>Op profit</th>
                   <th>Net income ≈ FCF</th>
                   <th>Net M</th>
-                  <th>PV</th>
+                  <th>Net cash</th>
                 </tr>
               </thead>
               <tbody>
@@ -268,47 +248,35 @@ export default function AnthropicModelShell({ model, priceSource }: {
                       <td style={{ color: scColors.color }}>{fUsdB(r.ebit)}</td>
                       <td style={{ color: r.ni > 0 ? "var(--green)" : "var(--red)" }}>{fUsdB(r.ni)}</td>
                       <td style={{ color: "var(--text-2)" }}>{fPct(r.netM)}</td>
-                      <td style={{ color: "var(--accent)" }}>{fUsdB(r.pvFcf)}</td>
+                      <td style={{ color: "var(--accent)" }}>{fUsdB(r.netCash)}</td>
                     </tr>
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={14} style={{ color: "var(--text-3)", fontSize: 11, textAlign: "left" }}>
-                    Terminal value on {M.lastYear} net income · g={fPct(termG)} · WACC={fPct(wacc)} · {f1(M.gordon)}× Gordon multiple
-                  </td>
-                  <td style={{ color: "var(--accent)", fontWeight: 600 }}>{fUsdB(M.pvTv)}</td>
-                </tr>
-                <tr className="ev-row">
-                  <td colSpan={14} style={{ color: "var(--accent)", fontWeight: 600, textAlign: "left" }}>Enterprise Value (PV earnings + PV TV)</td>
-                  <td style={{ color: "var(--accent)", fontWeight: 700, fontSize: 14 }}>{fUsdB(M.ev)}</td>
-                </tr>
-              </tfoot>
             </table>
           </div>
 
           {/* value mix */}
-          <div className="section-label" style={{ marginTop: 22 }}>Where the Value Comes From — {cap(sc)} Case</div>
+          <div className="section-label" style={{ marginTop: 22 }}>Where the {M.lastYear} Value Comes From — {cap(sc)} Case</div>
           {(() => {
+            const total = M.exit.exitPrice * model.sharesOut
             const parts = [
-              { label: `2027–36 earnings`, v: M.sumPvStage1, col: "var(--accent)" },
-              ...(M.sumPvStage2 > 0 ? [{ label: `2037–${M.lastYear} growth decade`, v: M.sumPvStage2, col: "var(--purple)" }] : []),
-              { label: `Terminal value (post-${M.lastYear})`, v: M.pvTv, col: scColors.color },
+              { label: `${exitPE}× ${M.lastYear} earnings`, v: exitPE * M.exit.exitEps * model.sharesOut, col: scColors.color },
+              { label: `Earnings kept as cash, 2027–${M.lastYear}`, v: M.keptEarnings, col: "var(--purple)" },
               { label: "Net cash today", v: netCash, col: "var(--text-3)" },
             ]
             return (
               <div>
                 <div style={{ display: "flex", height: 14, borderRadius: 4, overflow: "hidden", border: "1px solid rgba(37,43,59,0.88)" }}>
                   {parts.map(p => (
-                    <div key={p.label} title={p.label} style={{ width: `${(p.v / M.equity) * 100}%`, background: p.col, opacity: 0.75 }} />
+                    <div key={p.label} title={p.label} style={{ width: `${Math.max(0, p.v / total) * 100}%`, background: p.col, opacity: 0.75 }} />
                   ))}
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 8, fontSize: 11, color: "var(--text-2)" }}>
                   {parts.map(p => (
                     <span key={p.label} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                       <span style={{ width: 9, height: 9, borderRadius: 2, background: p.col, opacity: 0.75 }} />
-                      {p.label}: {fUsdB(p.v)} ({f0((p.v / M.equity) * 100)}%)
+                      {p.label}: {fUsdB(p.v)} ({f0((p.v / total) * 100)}%)
                     </span>
                   ))}
                 </div>
@@ -317,29 +285,13 @@ export default function AnthropicModelShell({ model, priceSource }: {
           })()}
 
           {/* bridge */}
-          <div className="bridge-card">
-            <div className="section-label">Value Bridge → Per Share</div>
-            {[
-              ["Enterprise value (PV earnings + PV TV)",  fUsdB(M.ev),                         "var(--text-1)"],
-              ["(+) Post-IPO net cash",                   fUsdB(netCash),                       "var(--green)"],
-              ["(=) Intrinsic equity value",             fUsdB(M.equity),                      "var(--accent)"],
-              [`÷ Fully diluted shares (${f1(model.sharesOut)}B)`, fUsd2(M.perShare),          "var(--text-2)"],
-              ["Intrinsic value / share",                fUsd2(M.perShare),                    scColors.color],
-              ["Current price",                          `$${model.currentPrice}`,             "var(--text-3)"],
-              ["Implied upside / (downside)",            `${sgn(M.updown)}${f1(M.updown)}%`,   upCol],
-              ["10-yr implied CAGR",                     `${sgn(M.impliedCAGR)}${f1(M.impliedCAGR * 100)}%`, hurdleCol],
-              [`Buy price for a ${fPct(model.hurdle)} CAGR`, fUsd2(M.hurdlePrice),              "var(--text-2)"],
-              ["Cost of cloud channel fees (PV, after tax)", `${fUsd2(M.channelCost)} / sh`,      "var(--amber)"],
-              ...(sc === "bear"
-                ? [["Price of the moat (PV of profits forgone 2027–35)", `${fUsd2(M.moatCost)} / sh · underlying path ${fUsd2(U.perShare)}`, "var(--amber)"]]
-                : []),
-            ].map(([k, v, col]) => (
-              <div key={k} className="bridge-row">
-                <span className="bridge-label">{k}</span>
-                <span className="bridge-value" style={{ color: col }}>{v}</span>
-              </div>
-            ))}
-          </div>
+          <ExitBridge exit={M.exit} year={M.lastYear} wacc={wacc} currentPrice={model.currentPrice} color={scColors.color}
+            note={[
+              `Net cash is today's ${fUsdB(netCash)} plus the net income of 2027–${M.lastYear}. Earnings leave out interest on that cash, so each dollar is counted once.`,
+              `Buy price for a ${fPct(model.hurdle)} return: ${fUsd2(M.hurdlePrice)}. Cloud channel fees cost ${fUsd2(M.channelCost)} a share today, after tax.`,
+              sc === "bear" ? `The profits forgone in 2027–35 cost ${fUsd2(M.moatCost)} a share today; without them the value is ${fUsd2(U.perShare)}.` : "",
+              sc === "bull" ? "This case is held 20 years, so its return is a yearly rate to 2046. In 2036 it is worth the same as the base case at the same P/E." : "",
+            ].filter(Boolean).join(" ")} />
 
           {/* legend */}
           <div className="phase-legend">
@@ -364,20 +316,24 @@ export default function AnthropicModelShell({ model, priceSource }: {
       {/* ── SENSITIVITY TAB ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">
-            Intrinsic Value / Share ($) — {cap(sc)} Case · terminal g {fPct(termG)}
+          <ExitReturnGrid run={(s, pe) => runAnthropicDCF(model, s, wacc, pe, margin, s === "bull" ? extG : undefined, chEnd).exit}
+            exitPE={exitPE} defaultPE={model.exitPE} scenario={sc} title="Implied CAGR by Exit P/E"
+            columns={{ bear: "Bear (to 2036)", base: "Base (to 2036)", bull: "Bull (to 2046)" }} />
+
+          <div className="section-label" style={{ marginTop: 24 }}>
+            {M.exit.years}-yr Implied CAGR by Net Margin — {cap(sc)} Case
           </div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = underlying net margin before cloud fees (23.7% ≈ a 30% operating margin) · Columns = WACC · cloud fees at the current slider · Highlighted = current sliders
+            Rows = underlying net margin before cloud fees (23.7% ≈ a 30% operating margin) · Columns = exit P/E · cloud fees at the current slider · Highlighted = current sliders
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="sens-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left" }}>Net margin ↓ / WACC →</th>
-                  {SENS.waccs.map(w => (
-                    <th key={w} style={{ color: Math.abs(w - wacc) < 0.001 ? scColors.color : "var(--text-3)", fontWeight: Math.abs(w - wacc) < 0.001 ? 700 : 400 }}>
-                      {fPct(w)}
+                  <th style={{ textAlign: "left" }}>Net margin ↓ / Exit P/E →</th>
+                  {SENS.pes.map(pe => (
+                    <th key={pe} style={{ color: pe === exitPE ? scColors.color : "var(--text-3)", fontWeight: pe === exitPE ? 700 : 400 }}>
+                      {pe}×
                     </th>
                   ))}
                 </tr>
@@ -388,15 +344,14 @@ export default function AnthropicModelShell({ model, priceSource }: {
                     <td style={{ color: Math.abs(nm - margin) < 0.001 ? scColors.color : "var(--text-2)", fontWeight: Math.abs(nm - margin) < 0.001 ? 700 : 400 }}>
                       {fPct(nm)}
                     </td>
-                    {SENS.waccs.map((w, ci) => {
+                    {SENS.pes.map((pe, ci) => {
                       const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(w - wacc) < 0.001 && Math.abs(nm - margin) < 0.001
-                      const ratio = val / model.currentPrice
-                      const cls = ratio >= 1.3 ? "sens-cell-green" : ratio >= 1.0 ? "sens-cell-accent" : ratio >= 0.7 ? "sens-cell-amber" : "sens-cell-red"
+                      const sel = pe === exitPE && Math.abs(nm - margin) < 0.001
+                      const cls = returnClass(val)
                       return (
-                        <td key={w} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
+                        <td key={pe} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
                           style={sel ? { borderColor: scColors.color, color: scColors.color } : {}}>
-                          ${val}
+                          {fPct(val)}
                         </td>
                       )
                     })}
@@ -406,28 +361,14 @@ export default function AnthropicModelShell({ model, priceSource }: {
             </table>
           </div>
 
-          <div className="sens-legend">
-            {[
-              ["var(--green)",  "var(--green-dim)",  `>$${Math.round(model.currentPrice * 1.3)} (>30% upside)`],
-              ["var(--accent)", "var(--accent-dim)", `$${Math.round(model.currentPrice)}–$${Math.round(model.currentPrice * 1.3)} (0–30%)`],
-              ["var(--amber)",  "var(--amber-dim)",  `$${Math.round(model.currentPrice * 0.7)}–$${Math.round(model.currentPrice)} (−30%–0%)`],
-              ["var(--red)",    "var(--red-dim)",    `<$${Math.round(model.currentPrice * 0.7)} (>30% down)`],
-            ].map(([col, bg, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: bg, border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
-
           {/* growth decade */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            Is $1T a Ceiling or a Waypoint? — Bull Case, 2037–46 Growth · {fPct(margin)} net · WACC {fPct(wacc)}
+            Is $1T a Ceiling or a Waypoint? — Bull Case, 2037–46 Growth · {fPct(margin)} net · held to 2046 at {exitPE}×
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="data-table" style={{ maxWidth: 560 }}>
               <thead>
-                <tr><th>2037–46 growth</th><th>2046E revenue</th><th>Value / share</th><th>Implied CAGR</th><th>vs {fPct(model.hurdle)} hurdle</th></tr>
+                <tr><th>2037–46 growth</th><th>2046E revenue</th><th>Value / share</th><th>20-yr CAGR</th><th>vs {fPct(model.hurdle)} hurdle</th></tr>
               </thead>
               <tbody>
                 {GSENS.map(g => (
@@ -445,7 +386,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
 
           {/* channel fee */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            How Far Do Cloud Fees Fall? — {cap(sc)} Case · {fPct(CF.start)} through {CF.flatThrough}, then glide to the {CF.endYear} level · WACC {fPct(wacc)}
+            How Far Do Cloud Fees Fall? — {cap(sc)} Case · {fPct(CF.start)} through {CF.flatThrough}, then glide to the {CF.endYear} level · {exitPE}× exit P/E
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="data-table" style={{ maxWidth: 620 }}>
@@ -473,22 +414,22 @@ export default function AnthropicModelShell({ model, priceSource }: {
 
           {/* scenario compare */}
           <div className="section-label" style={{ marginTop: 24 }}>
-            All Three Cases at {fPct(model.waccDefault)} WACC / {fPct(model.termGrowth)} Terminal / {fPct(model.netMarginDefault)} Underlying Net Margin / Default Cloud Fees
+            All Three Cases at {fPct(model.waccDefault)} WACC / {model.exitPE}× Exit P/E / {fPct(model.netMarginDefault)} Underlying Net Margin / Default Cloud Fees
           </div>
           <div className="sc-compare">
             {(["bear", "base", "bull"] as AnthropicScenario[]).map(s => {
-              const m2 = runAnthropicDCF(model, s, model.waccDefault, model.termGrowth)
+              const m2 = runAnthropicDCF(model, s, model.waccDefault, model.exitPE)
               const mt = SC_COLORS[s]
               return (
                 <div key={s} className="sc-card" style={{ background: mt.dim + "88", border: `1px solid ${mt.color}44` }}>
                   <div className="sc-card-label" style={{ color: mt.color }}>{cap(s)} Case</div>
                   <div className="sc-card-value" style={{ color: mt.color }}>{fUsd2(m2.perShare)}</div>
                   <div className="sc-card-updown" style={{ color: "var(--text-2)" }}>
-                    {sgn(m2.updown)}{f1(m2.updown)}% vs ${model.currentPrice} · CAGR {fPct(m2.impliedCAGR)}
+                    {sgn(m2.updown)}{f1(m2.updown)}% vs ${model.currentPrice} · {m2.exit.years}-yr CAGR {fPct(m2.impliedCAGR)}
                   </div>
                   <div className="sc-card-stat">{model.scenarios[s].label}</div>
                   <div className="sc-card-stat">2036E net income: {fUsdB(m2.rows[9].ni)}</div>
-                  <div className="sc-card-stat">Exit P/E (2036): {f1(m2.exitPE)}×</div>
+                  <div className="sc-card-stat">{m2.lastYear} price: {fUsd2(m2.exit.exitPrice)}</div>
                   <div className="sc-card-stat">{fPct(model.hurdle)}-hurdle buy price: {fUsd2(m2.hurdlePrice)}</div>
                 </div>
               )
@@ -518,9 +459,9 @@ export default function AnthropicModelShell({ model, priceSource }: {
               title: "Cases (ANT.md §10)",
               color: "var(--purple)",
               rows: [
-                ["Bear (A)", "Breakeven 2027–35 (training absorbs the margin), 30% net in 2036, then 3% forever — the 'spend to escape velocity' path taken literally"],
-                ["Base (B)", "30% net every year 2027–36 — valued on underlying economics, but with ~$1T as a ceiling"],
-                ["Bull (C)", "30% net every year + 15%/yr revenue 2037–46 (~$4T by 2046) before a 3% terminal — Justin's 20-year case"],
+                ["Bear (A)", "Breakeven 2027–35 (training absorbs the margin), 30% net in 2036, exit in 2036 — the 'spend to escape velocity' path taken literally"],
+                ["Base (B)", "30% net every year 2027–36 — valued on underlying economics, exit in 2036 at ~$1T of revenue"],
+                ["Bull (C)", "30% net every year + 15%/yr revenue 2037–46 (~$4T by 2046), held 20 years with the exit in 2046 — Justin's 20-year case. At the same P/E in 2036 it would equal the base case"],
                 ["Internal inconsistency", "A 30% margin in 2027 leaves ~$48B for training vs ~$79B in the 2027 plan, yet the path to $1T assumed the bigger budget — B and C are upper bounds on the build-out"],
                 ["Success-case inputs", "Each case assumes the thesis works. Prefer probability-weighting at ~10% over padding the discount rate"],
               ],
@@ -545,7 +486,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
                 ["Undrawn capacity", "$15B revolver + $67B partner facilities (Broadcom $42B, Amazon $15B, Google $10B — all convert to stock if drawn) — not counted"],
                 ["Fully diluted shares", `${f1(model.sharesOut)}B: 13.22B outstanding + options 1.71B + RSUs 1.07B + Amazon rollover notes 1.55B + matching 0.58B`],
                 ["SAFE fair-value loss", "$94.3B (9M 2026) is non-cash and excluded — its dilution is already in the share count"],
-                ["Default WACC / terminal", `${fPct(model.waccDefault)} / ${fPct(model.termGrowth)} · Gordon ${f1((1 + model.termGrowth) / (model.waccDefault - model.termGrowth))}× · hurdle ${fPct(model.hurdle)}`],
+                ["Exit P/E / WACC", `${model.exitPE}× / ${fPct(model.waccDefault)} · hurdle ${fPct(model.hurdle)}`],
                 ["Current price", `$${model.currentPrice} (IPO $83 on Nov 19, 2026)`],
               ],
             },
@@ -578,7 +519,7 @@ export default function AnthropicModelShell({ model, priceSource }: {
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice ·
         2027+ figures are scenario outputs under stated assumptions, not company guidance ·
-        Value/share = (Σ PV net income after cloud fees + PV terminal + net cash) ÷ fully diluted shares ·
+        Value/share = (exit P/E × last-year net income + net cash) ÷ fully diluted shares, discounted at WACC ·
         Updated {model.lastUpdated}
       </div>
     </div>

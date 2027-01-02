@@ -32,7 +32,7 @@
 //  Other bets: −cost × (1 − tax), $7B to 2030 fading to 0 by 2035
 //    (perpetual toggle: $7B every year, so it also lowers 2036 NOPAT)
 //  Anthropic: 15% × dcf-site ANT equity in the matching ANT scenario,
-//    grown to 2036 at ANT's own WACC; no exit P/E on it, no tax haircut
+//    at ANT's own 2036 exit P/E and net cash; no second multiple, no tax haircut
 //
 //  impliedCAGR = (2036 price / price)^(1/10) − 1
 // ─────────────────────────────────────────────────────────────────
@@ -261,16 +261,17 @@ export function runOtherBets(
 export function amazonStake(model: AmazonModelConfig, sc: AmazonScenario, basis: StakeBasis = "pct15"): StakeResult {
   const antSc = model.scenarios[sc].ant
   const m = ANTHROPIC_MODELS[0]
-  const ant = runAnthropicDCF(m, antSc, m.waccDefault, m.termGrowth, m.netMarginDefault, m.scenarios[antSc].extGrowth)
+  const ant = runAnthropicDCF(m, antSc, m.waccDefault, m.exitPE)
+  const antEquity = ant.perShare * m.sharesOut
   const S = model.anthropic
   const options: Record<StakeBasis, number> = {
-    pct15:       S.stakePct * ant.equity,
+    pct15:       S.stakePct * antEquity,
     classN:      S.classNShares * ant.perShare,
     classNNotes: (S.classNShares + S.noteShares) * ant.perShare,
     market:      S.classNShares * S.antPrice,
   }
   const value = options[basis], growth = m.waccDefault
-  return { basis, antScenario: antSc, value, growth, value2036: value * Math.pow(1 + growth, 10), antEquity: ant.equity, antPerShare: ant.perShare, options }
+  return { basis, antScenario: antSc, value, growth, value2036: value * Math.pow(1 + growth, 10), antEquity, antPerShare: ant.perShare, options }
 }
 
 // ── SOTP ─────────────────────────────────────────────────────────

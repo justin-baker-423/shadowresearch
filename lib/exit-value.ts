@@ -20,7 +20,8 @@ export const CYCLICAL_EXIT_PE = 15   // cyclical or no-moat businesses
 
 export interface ExitValue {
   exitPE:      number
-  exitPrice:   number   // $/share at the end of year 10
+  exitPrice:   number   // $/share at the end of the last year
+  years:       number   // years until the exit, 10 unless a case holds longer
   exitEps:     number   // year-10 earnings ÷ ending shares
   exitCashPerShare: number   // year-10 net cash ÷ ending shares
   endingShares: number  // billions
@@ -38,10 +39,10 @@ export function sharePrice(pe: number, earnings: number, netCash: number, shares
 }
 
 /** Rate at which the dividends and the exit price are worth today's price. */
-function yearlyReturn(price: number, dps: number[], exitPrice: number): number {
+function yearlyReturn(price: number, dps: number[], exitPrice: number, years: number): number {
   if (!(price > 0) || !(exitPrice > 0)) return -1
   const value = (r: number) =>
-    dps.reduce((s, d, i) => s + d / Math.pow(1 + r, i + 1), 0) + exitPrice / Math.pow(1 + r, 10)
+    dps.reduce((s, d, i) => s + d / Math.pow(1 + r, i + 1), 0) + exitPrice / Math.pow(1 + r, years)
   let lo = -0.99, hi = 10
   for (let i = 0; i < 100; i++) {
     const mid = (lo + hi) / 2
@@ -51,7 +52,7 @@ function yearlyReturn(price: number, dps: number[], exitPrice: number): number {
   return (lo + hi) / 2
 }
 
-export function exitValue({ exitPE, wacc, currentPrice, firstEarnings, sharesOut, lastEarnings, endingShares, endingNetCash = 0, dps = [] }: {
+export function exitValue({ exitPE, wacc, currentPrice, firstEarnings, sharesOut, lastEarnings, endingShares, endingNetCash = 0, dps = [], years = 10 }: {
   exitPE:         number
   wacc:           number
   currentPrice:   number
@@ -61,17 +62,18 @@ export function exitValue({ exitPE, wacc, currentPrice, firstEarnings, sharesOut
   endingShares:   number     // billions, end of year 10
   endingNetCash?: number     // $B
   dps?:           number[]   // $/share paid each year
+  years?:         number     // years until the exit
 }): ExitValue {
   const exitPrice = sharePrice(exitPE, lastEarnings, endingNetCash, endingShares)
-  const pvExit    = exitPrice / Math.pow(1 + wacc, 10)
+  const pvExit    = exitPrice / Math.pow(1 + wacc, years)
   const pvDps     = dps.reduce((s, d, i) => s + d / Math.pow(1 + wacc, i + 1), 0)
   const perShare  = pvExit + pvDps
   return {
-    exitPE, exitPrice, endingShares, pvExit, pvDps, perShare,
+    exitPE, exitPrice, years, endingShares, pvExit, pvDps, perShare,
     exitEps:          lastEarnings / endingShares,
     exitCashPerShare: endingNetCash / endingShares,
     updown:           (perShare / currentPrice - 1) * 100,
-    impliedCAGR:      yearlyReturn(currentPrice, dps, exitPrice),
+    impliedCAGR:      yearlyReturn(currentPrice, dps, exitPrice, years),
     currentPE:        currentPrice / (firstEarnings / sharesOut),
     divYield:         (dps[0] ?? 0) / currentPrice,
   }

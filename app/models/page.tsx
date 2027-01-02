@@ -124,7 +124,7 @@ export default async function Home() {
     TESLA_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runTeslaDCF(adj, adj.waccDefault, adj.termGrowth)
+      const result = runTeslaDCF(adj, adj.waccDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
@@ -140,7 +140,7 @@ export default async function Home() {
     LEMONADE_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runLemonadeDCF(adj, adj.lossRatioDefault, adj.termGrowth)
+      const result = runLemonadeDCF(adj, adj.lossRatioDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,
@@ -324,7 +324,7 @@ export default async function Home() {
     ANTHROPIC_MODELS.map(async m => {
       const livePrice = await yahooPrice(m.ticker)
       const adj = livePrice ? { ...m, currentPrice: livePrice } : m
-      const result = runAnthropicDCF(adj, "base", adj.waccDefault, adj.termGrowth)
+      const result = runAnthropicDCF(adj, "base", adj.waccDefault, adj.exitPE)
       cards.push({
         slug: m.slug, ticker: m.ticker, name: m.name, description: m.description,
         lastUpdated: m.lastUpdated, accentColor: m.accentColor,

@@ -5,20 +5,15 @@ import { runLemonadeDCF, buildLemonadeSensitivity } from "@/lib/lemonade-engine"
 import { ExitBridge, ExitPeSlider, exitKpis, fReturn, returnClass } from "@/components/ExitPeSections"
 
 // ── Formatters ─────────────────────────────────────────────────
-function f1(n: number) { return n.toFixed(1) }
 function f2(n: number) { return n.toFixed(2) }
 function fPct(n: number) { return (n * 100).toFixed(1) + "%" }
-function fPct1(n: number) { return (n * 100).toFixed(1) + "%" }  // alias for clarity
 
-// Sub-$1B → $mm; $1B+ → $B; parentheses for negatives
+// Sub-$1B → $M; $1B+ → $B; parentheses for negatives
 function fB(n: number): string {
   const abs = Math.abs(n)
-  const neg = n < 0
-  if (abs >= 1) return (neg ? "($" : "$") + abs.toFixed(1) + "B" + (neg ? ")" : "")
-  const mm = Math.round(abs * 1000)
-  return (neg ? "($" : "$") + mm + "M" + (neg ? ")" : "")
+  const text = abs >= 1 ? "$" + abs.toFixed(1) + "B" : "$" + Math.round(abs * 1000) + "M"
+  return n < 0 ? `(${text})` : text
 }
-function fShare(n: number): string { return "$" + Math.round(n) }
 
 // Combined ratio color: green <90%, accent <100%, amber <110%, red ≥110%
 function combinedRatioColor(cr: number): string {
@@ -26,6 +21,63 @@ function combinedRatioColor(cr: number): string {
   if (cr < 1.00) return "var(--accent)"
   if (cr < 1.10) return "var(--amber)"
   return "var(--red)"
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 0.001
+
+function Slider({ label, min, max, step, value, onChange, color, lo, hi }: {
+  label: string; min: number; max: number; step: number; value: number
+  onChange: (n: number) => void; color: string; lo: string; hi: string
+}) {
+  return (
+    <div className="control-group">
+      <div className="section-label">{label}</div>
+      <input
+        type="range" aria-label={label} min={min} max={max} step={step} value={value}
+        onChange={e => onChange(Number(e.target.value))}
+        style={{ width: 180, accentColor: color }}
+      />
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
+        <span>{lo}</span><span>{hi}</span>
+      </div>
+    </div>
+  )
+}
+
+function ReturnTable({ corner, rows, cols, grid, rowSel, colSel, fRow, fCol, accent }: {
+  corner: string; rows: number[]; cols: number[]; grid: number[][]
+  rowSel: number; colSel: number
+  fRow: (n: number) => string; fCol: (n: number) => string; accent: string
+}) {
+  const head = (on: boolean) => ({ color: on ? accent : "var(--text-3)", fontWeight: on ? 700 : 400 })
+  return (
+    <div style={{ overflowX: "auto", marginBottom: 24 }}>
+      <table className="sens-table">
+        <thead>
+          <tr>
+            <th style={{ textAlign: "left" }}>{corner}</th>
+            {cols.map(c => <th key={c} style={head(near(c, colSel))}>{fCol(c)}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, ri) => (
+            <tr key={r}>
+              <td style={head(near(r, rowSel))}>{fRow(r)}</td>
+              {cols.map((c, ci) => {
+                const sel = near(r, rowSel) && near(c, colSel)
+                return (
+                  <td key={c} className={`${returnClass(grid[ri][ci])} ${sel ? "sens-cell-selected" : ""}`}
+                    style={sel ? { borderColor: accent, color: accent } : {}}>
+                    {fReturn(grid[ri][ci])}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 export default function LemonadeModelShell({
@@ -36,43 +88,48 @@ export default function LemonadeModelShell({
   priceSource?: string
 }) {
   const [lossRatio, setLossRatio] = useState(model.lossRatioDefault)
+  const [perDollar, setPerDollar] = useState(model.premiumPerDollar)
+  const [retention, setRetention] = useState(model.retention)
   const [exitPE,    setExitPE]    = useState(model.exitPE)
   const [tab,       setTab]       = useState<"model" | "sensitivity" | "assumptions">("model")
 
-  const M    = useMemo(() => runLemonadeDCF(model, lossRatio, exitPE), [model, lossRatio, exitPE])
-  const SENS = useMemo(() => buildLemonadeSensitivity(model),          [model])
+  const M = useMemo(
+    () => runLemonadeDCF(model, lossRatio, exitPE, { premiumPerDollar: perDollar, retention }),
+    [model, lossRatio, exitPE, perDollar, retention])
+  const SENS = useMemo(
+    () => buildLemonadeSensitivity(model, lossRatio, exitPE, { premiumPerDollar: perDollar, retention }),
+    [model, lossRatio, exitPE, perDollar, retention])
 
   const accent = model.accentColor ?? "var(--accent)"
   const upCol  = M.updown > 0 ? "var(--green)" : "var(--red)"
-
-  // 2035 combined ratio for KPI
-  const finalCombined = M.rows[9].combinedRatio
+  const first  = M.rows[0]
+  const last   = M.rows[M.rows.length - 1]
 
   const kpis = [
     {
       label: "Intrinsic Value / Share",
-      value: fShare(M.perShare),
-      sub:   `vs $${model.currentPrice} · ${M.updown > 0 ? "+" : ""}${f1(M.updown)}% implied`,
+      value: "$" + Math.round(M.perShare),
+      sub:   `vs $${model.currentPrice} · ${M.updown > 0 ? "+" : ""}${M.updown.toFixed(1)}% implied`,
       color: upCol,
     },
     {
       label: "10-yr Implied CAGR",
-      value: `${M.impliedCAGR > 0 ? "+" : ""}${f1(M.impliedCAGR * 100)}%`,
+      value: fReturn(M.impliedCAGR),
       sub:   `from $${model.currentPrice} today`,
       color: upCol,
     },
-    ...exitKpis(M.exit, 2035),
+    ...exitKpis(M.exit, last.year),
     {
-      label: "2035E IFP",
-      value: fB(M.rows[9].ifp),
-      sub:   `${f2(M.rows[9].ifp / model.baseIfp)}× FY${model.baseYear} base`,
+      label: `${last.year}E Cost Ratio`,
+      value: fPct(last.costRatio),
+      sub:   `Everything except claims · ${fPct(first.costRatio)} in ${first.year}E`,
       color: "var(--text-1)",
     },
     {
-      label: "2035E Combined Ratio",
-      value: fPct(finalCombined),
-      sub:   `Loss ${fPct(M.rows[9].lossRatio)} + Expense ${fPct(M.rows[9].expenseRatio)}`,
-      color: combinedRatioColor(finalCombined),
+      label: `${last.year}E Combined Ratio`,
+      value: fPct(last.combinedRatio),
+      sub:   `Claims ${fPct(last.lossRatio)} + Costs ${fPct(last.costRatio)}`,
+      color: combinedRatioColor(last.combinedRatio),
     },
   ]
 
@@ -89,9 +146,8 @@ export default function LemonadeModelShell({
           </div>
         </div>
         <div className="model-subline">
-          Base year FY{model.baseYear}E · IFP ${model.baseIfp.toFixed(3)}B ·{" "}
-          {Math.round(model.sharesOut * 1000)}mm diluted shares · Net cash ${model.netCash.toFixed(3)}B ·
-          Price ref ${model.currentPrice}{" "}
+          Base year FY{model.baseYear}E · In-force premium (IFP) ${model.baseIfp.toFixed(3)}B ·{" "}
+          {(model.sharesOut * 1000).toFixed(1)}M shares · Price ref ${model.currentPrice}{" "}
           {priceSource && (
             <span style={{ color: priceSource.startsWith("Live") ? "var(--green)" : "var(--text-3)", fontWeight: 500 }}>
               ({priceSource})
@@ -99,26 +155,19 @@ export default function LemonadeModelShell({
           )}
         </div>
         <div className="model-subline">
-          IFP-driven insurance model · NEP = IFP × (1−cession) × 0.92 earned ratio ·
-          Gross loss ratio {fPct(lossRatio)} → {fPct(Math.max(0, lossRatio - 9 * model.lossRatioStepDown))} ·
-          Cession 20 %→0 % step-down · WACC {fPct(model.waccDefault)} · Exit P/E {exitPE}×
+          Claims {fPct(first.lossRatio)} → {fPct(last.lossRatio)} · $1 of marketing wins ${f2(perDollar)} of premium ·{" "}
+          {fPct(retention)} of premium kept each year · WACC {fPct(model.waccDefault)} · Exit P/E {exitPE}×
         </div>
       </div>
 
       {/* controls */}
       <div className="controls-row">
-        <div className="control-group">
-          <div className="section-label">Gross Loss Ratio (yr 1): {fPct(lossRatio)}</div>
-          <input
-            type="range" min={50} max={100} step={0.5} value={lossRatio * 100}
-            onChange={e => setLossRatio(Number(e.target.value) / 100)}
-            style={{ width: 180, accentColor: accent }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-3)", width: 180 }}>
-            <span>50%</span><span>100%</span>
-          </div>
-        </div>
-
+        <Slider label={`Claims ratio in ${last.year}: ${fPct(lossRatio)}`} min={55} max={80} step={0.5}
+          value={+(lossRatio * 100).toFixed(1)} onChange={n => setLossRatio(n / 100)} color={accent} lo="55%" hi="80%" />
+        <Slider label={`Premium won per $1 of marketing: $${f2(perDollar)}`} min={1.5} max={5} step={0.1}
+          value={perDollar} onChange={setPerDollar} color={accent} lo="$1.50" hi="$5.00" />
+        <Slider label={`Premium kept each year: ${fPct(retention)}`} min={78} max={96} step={1}
+          value={Math.round(retention * 100)} onChange={n => setRetention(n / 100)} color={accent} lo="78%" hi="96%" />
         <ExitPeSlider value={exitPE} onChange={setExitPE} color={accent} />
 
         <div className="control-group">
@@ -145,12 +194,50 @@ export default function LemonadeModelShell({
       {/* ── MODEL TAB ── */}
       {tab === "model" && (
         <div>
-
-          {/* ── SECTION 1: P&L Waterfall ─────────────────────── */}
-          <div className="section-label">FY2026–2035 Underwriting P&L Waterfall</div>
+          {/* ── SECTION 1: Where costs go ────────────────────── */}
+          <div className="section-label">Costs Other Than Claims, % of Gross Earned Premium</div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 10 }}>
-            Operating leverage: OpEx grows 5%/yr → 1.5%/yr while NEP compounds at ~28%/yr → ~17%/yr,
-            collapsing the expense ratio and driving the combined ratio below 75% by 2035.
+            Overhead shrinks as premium grows. Marketing does not: it pays for growth and replaces the {fPct(1 - retention)} of
+            premium lost each year.
+          </div>
+          <div style={{ overflowX: "auto", marginBottom: 24 }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Year</th>
+                  <th>Marketing</th>
+                  <th>Taxes &amp; Commissions</th>
+                  <th>Payment Fees</th>
+                  <th>Policy Staff &amp; Data</th>
+                  <th>Overhead</th>
+                  <th>Total Costs</th>
+                  <th>Claims</th>
+                  <th>Combined</th>
+                </tr>
+              </thead>
+              <tbody>
+                {M.rows.map(r => (
+                  <tr key={r.year}>
+                    <td>{r.year}</td>
+                    <td>{fPct(r.marketing / r.gep)}</td>
+                    <td>{fPct(r.taxCommission / r.gep)}</td>
+                    <td>{fPct(r.paymentFees / r.gep)}</td>
+                    <td>{fPct(r.policyOps / r.gep)}</td>
+                    <td>{fPct(r.overhead / r.gep)}</td>
+                    <td style={{ color: "var(--amber)", fontWeight: 600 }}>{fPct(r.costRatio)}</td>
+                    <td>{fPct(r.lossRatio)}</td>
+                    <td style={{ color: combinedRatioColor(r.combinedRatio), fontWeight: 600 }}>{fPct(r.combinedRatio)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* ── SECTION 2: Income statement ──────────────────── */}
+          <div className="section-label">FY{first.year}–{last.year} Income Statement</div>
+          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 10 }}>
+            Net premium − claims − marketing − selling costs − overhead + reinsurer commission + other income = pre-tax profit.
+            Claims are a share of net premium; costs are a share of gross premium, as Lemonade reports them.
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="data-table">
@@ -158,120 +245,44 @@ export default function LemonadeModelShell({
                 <tr>
                   <th>Year</th>
                   <th>IFP</th>
-                  <th>NEP</th>
-                  <th>Loss &amp; LAE</th>
-                  <th>Loss Ratio</th>
-                  <th>GC Comm</th>
-                  <th>OpEx</th>
-                  <th>Exp Ratio</th>
-                  <th style={{ borderLeft: "1px solid rgba(37,43,59,1)" }}>Combined</th>
-                  <th>Inv Income</th>
-                  <th>EBIT</th>
-                  <th>EBIT Mgn</th>
-                </tr>
-              </thead>
-              <tbody>
-                {M.rows.map(r => {
-                  const isMile   = r.year === 2031
-                  const isPhase2 = r.year >= 2031
-                  const cr       = r.combinedRatio
-                  const crCol    = combinedRatioColor(cr)
-                  return (
-                    <tr key={r.year} style={{ borderBottom: `1px solid ${isMile ? accent + "55" : "rgba(37,43,59,0.88)"}` }}>
-                      <td style={{ color: isMile ? accent : isPhase2 ? "var(--purple)" : "var(--text-1)", fontWeight: isMile ? 700 : 400 }}>
-                        {r.year}{isMile ? " ★" : ""}
-                      </td>
-                      <td style={{ color: accent }}>{fB(r.ifp)}</td>
-                      <td>{fB(r.nep)}</td>
-                      <td style={{ color: "var(--red-dim)" }}>{fB(r.lossAndLae)}</td>
-                      <td style={{ color: "var(--text-3)" }}>{fPct1(r.lossRatio)}</td>
-                      <td style={{ color: "var(--amber)" }}>{fB(r.gcCommission)}</td>
-                      <td style={{ color: "var(--amber)" }}>{fB(r.opex)}</td>
-                      <td style={{ color: "var(--text-3)" }}>{fPct1(r.expenseRatio)}</td>
-                      <td style={{
-                        color: crCol,
-                        fontWeight: 600,
-                        borderLeft: "1px solid rgba(37,43,59,1)",
-                      }}>
-                        {fPct1(cr)}
-                      </td>
-                      <td style={{ color: "var(--green)" }}>{fB(r.investmentIncome)}</td>
-                      <td style={{ color: r.ebit < 0 ? "var(--red)" : "var(--text-1)", fontWeight: 600 }}>
-                        {fB(r.ebit)}
-                      </td>
-                      <td style={{ color: r.ebitMargin < 0 ? "var(--red)" : "var(--text-3)" }}>
-                        {fPct1(r.ebitMargin)}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {/* combined ratio legend */}
-          <div className="sens-legend" style={{ marginTop: 10, marginBottom: 24 }}>
-            {[
-              ["var(--green)",  "<90% (best-in-class underwriting)"],
-              ["var(--accent)", "90–100% (profitable)"],
-              ["var(--amber)",  "100–110% (marginal)"],
-              ["var(--red)",    ">110% (underwriting loss)"],
-            ].map(([col, lbl]) => (
-              <div key={lbl} className="sens-legend-item" style={{ color: col }}>
-                <span className="sens-legend-swatch" style={{ background: col + "22", border: `1px solid ${col}66` }} />
-                {lbl}
-              </div>
-            ))}
-          </div>
-
-          {/* ── SECTION 2: FCF & Cash / Book Equity ─────────── */}
-          <div className="section-label">FCF, Cash Balance &amp; Stockholders&apos; Equity Over Time</div>
-          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 10 }}>
-            Cash balance = FY{model.baseYear} net cash + cumulative FCFs received.
-            Book equity = FY{model.baseYear} stockholders&apos; equity + cumulative NOPAT (net income proxy).
-            No dividends paid; SBC add-back excluded.
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Year</th>
-                  <th>Net income</th>
-                  <th>FCF</th>
-                  <th>Cash Balance</th>
-                  <th>Book Equity</th>
-                  <th>Book Eq / Share</th>
+                  <th>Gross Premium</th>
+                  <th>Net Premium</th>
+                  <th>Claims</th>
+                  <th>Marketing</th>
+                  <th>Selling Costs</th>
+                  <th>Overhead</th>
+                  <th>Reinsurer Comm</th>
+                  <th>Other Income</th>
+                  <th>Pre-tax</th>
+                  <th>Net Income</th>
+                  <th>Margin</th>
                   <th>Shares</th>
+                  <th>EPS</th>
+                  <th>Book Equity</th>
                 </tr>
               </thead>
               <tbody>
                 {M.rows.map(r => {
-                  const isMile   = r.year === 2031
-                  const isPhase2 = r.year >= 2031
-                  const isLoss   = r.fcf < 0
+                  const eps = r.netIncome / r.shares
+                  const col = r.netIncome < 0 ? "var(--red)" : "var(--text-1)"
                   return (
-                    <tr key={r.year} style={{ borderBottom: `1px solid ${isMile ? accent + "55" : "rgba(37,43,59,0.88)"}` }}>
-                      <td style={{ color: isMile ? accent : isPhase2 ? "var(--purple)" : "var(--text-1)", fontWeight: isMile ? 700 : 400 }}>
-                        {r.year}{isMile ? " ★" : ""}
-                      </td>
-                      <td style={{ color: r.nopat < 0 ? "var(--red)" : "var(--text-2)" }}>
-                        {fB(r.nopat)}
-                      </td>
-                      <td style={{ color: isLoss ? "var(--red)" : "var(--text-1)", fontWeight: isLoss ? 600 : 400 }}>
-                        {fB(r.fcf)}
-                      </td>
-                      <td style={{ color: r.cashBalance < 0 ? "var(--red)" : "var(--green)" }}>
-                        {fB(r.cashBalance)}
-                      </td>
-                      <td style={{ color: r.bookEquity < 0 ? "var(--red)" : "var(--purple)", fontWeight: 600 }}>
-                        {fB(r.bookEquity)}
-                      </td>
-                      <td style={{ color: r.bookEquityPerShare < 0 ? "var(--red)" : "var(--purple)", fontWeight: 700 }}>
-                        ${f2(r.bookEquityPerShare)}
-                      </td>
-                      <td style={{ color: "var(--text-3)", fontSize: 11 }}>
-                        {Math.round(r.shares * 1000)}mm
-                      </td>
+                    <tr key={r.year}>
+                      <td>{r.year}</td>
+                      <td style={{ color: accent }}>{fB(r.ifp)}</td>
+                      <td>{fB(r.gep)}</td>
+                      <td>{fB(r.nep)}</td>
+                      <td style={{ color: "var(--red-dim)" }}>{fB(r.claims)}</td>
+                      <td style={{ color: "var(--amber)" }}>{fB(r.marketing)}</td>
+                      <td style={{ color: "var(--amber)" }}>{fB(r.sellingCosts)}</td>
+                      <td style={{ color: "var(--amber)" }}>{fB(r.overhead)}</td>
+                      <td style={{ color: "var(--green)" }}>{fB(r.reinsurerIncome)}</td>
+                      <td style={{ color: "var(--green)" }}>{fB(r.otherIncome)}</td>
+                      <td style={{ color: col }}>{fB(r.preTax)}</td>
+                      <td style={{ color: col, fontWeight: 600 }}>{fB(r.netIncome)}</td>
+                      <td style={{ color: r.netIncome < 0 ? "var(--red)" : "var(--text-3)" }}>{fPct(r.netMargin)}</td>
+                      <td style={{ color: "var(--text-3)" }}>{Math.round(r.shares * 1000)}M</td>
+                      <td style={{ color: col }}>{eps < 0 ? `($${f2(-eps)})` : `$${f2(eps)}`}</td>
+                      <td style={{ color: "var(--purple)" }}>{fB(r.bookEquity)}</td>
                     </tr>
                   )
                 })}
@@ -280,69 +291,27 @@ export default function LemonadeModelShell({
           </div>
 
           {/* ── SECTION 3: Exit P/E bridge ─────────────────── */}
-          <ExitBridge exit={M.exit} year={2035} wacc={model.waccDefault} currentPrice={model.currentPrice} color={accent}
-            note={`Net income already includes ${fB(M.rows[9].investmentIncome)} of investment income on cash and float, so the ${fB(M.rows[9].cashBalance)} cash balance is not added on top. Much of an insurer's cash also backs policyholder claims.`} />
-
-          {/* phase legend */}
-          <div className="phase-legend">
-            <div className="phase-item">
-              <span className="phase-dot" style={{ background: "var(--red-dim)", border: "1px solid rgba(248,113,113,.4)" }} />
-              2026: Underwriting loss · full-year loss period
-            </div>
-            <div className="phase-item">
-              <span className="phase-dot" style={{ background: accent + "22", border: `1px solid ${accent}55` }} />
-              2027–2030: Breakeven → profitability · cession rolling off
-            </div>
-            <div className="phase-item">
-              <span className="phase-dot" style={{ background: "var(--purple-dim)", border: "1px solid rgba(167,139,250,.4)" }} />
-              2031–2035: Scale → combined ratio collapse
-            </div>
-            <span style={{ fontSize: 11, color: accent }}>★ = Phase 3 start (2031)</span>
-          </div>
+          <ExitBridge exit={M.exit} year={last.year} wacc={model.waccDefault} currentPrice={model.currentPrice} color={accent}
+            note={`Net income already includes ${fB(last.gep * model.investmentIncomeRate)} of investment income, so cash is not added on top. Much of an insurer's cash also backs policyholder claims.`} />
         </div>
       )}
 
       {/* ── SENSITIVITY TAB ── */}
       {tab === "sensitivity" && (
         <div>
-          <div className="section-label">10-yr Implied CAGR by Loss Ratio and Exit P/E</div>
+          <div className="section-label">10-yr Implied CAGR by Claims Ratio and Exit P/E</div>
           <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
-            Rows = starting gross loss ratio (yr 1) · Columns = exit P/E · Highlighted = current sliders
+            Rows = claims ratio in {last.year} · Columns = exit P/E · Highlighted = current sliders
           </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="sens-table">
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left" }}>Loss Ratio ↓ / Exit P/E →</th>
-                  {SENS.pes.map(pe => (
-                    <th key={pe} style={{ color: pe === exitPE ? accent : "var(--text-3)", fontWeight: pe === exitPE ? 700 : 400 }}>
-                      {pe}×
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SENS.lossRatios.map((lr, ri) => (
-                  <tr key={lr}>
-                    <td style={{ color: Math.abs(lr - lossRatio) < 0.001 ? accent : "var(--text-2)", fontWeight: Math.abs(lr - lossRatio) < 0.001 ? 700 : 400 }}>
-                      {fPct(lr)}
-                    </td>
-                    {SENS.pes.map((pe, ci) => {
-                      const val = SENS.grid[ri][ci]
-                      const sel = Math.abs(lr - lossRatio) < 0.001 && pe === exitPE
-                      const cls = returnClass(val)
-                      return (
-                        <td key={pe} className={`${cls} ${sel ? "sens-cell-selected" : ""}`}
-                          style={sel ? { borderColor: accent, color: accent } : {}}>
-                          {fReturn(val)}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <ReturnTable corner="Claims ↓ / Exit P/E →" rows={SENS.lossRatios} cols={SENS.pes} grid={SENS.claimsGrid}
+            rowSel={lossRatio} colSel={exitPE} fRow={fPct} fCol={n => `${n}×`} accent={accent} />
+
+          <div className="section-label">10-yr Implied CAGR by Marketing Efficiency and Retention</div>
+          <div style={{ fontSize: 11, color: "var(--text-3)", marginBottom: 14 }}>
+            Rows = premium won per $1 of marketing · Columns = premium kept each year · Applied to all ten years
           </div>
+          <ReturnTable corner="Won per $1 ↓ / Kept →" rows={SENS.yields} cols={SENS.retentions} grid={SENS.growthGrid}
+            rowSel={perDollar} colSel={retention} fRow={n => `$${f2(n)}`} fCol={fPct} accent={accent} />
 
           <div className="sens-legend">
             {[
@@ -365,64 +334,61 @@ export default function LemonadeModelShell({
         <div className="assumptions-grid">
           {[
             {
-              title: "IFP Growth Model",
+              title: "Growth",
               color: accent,
               rows: [
-                ["Base IFP (FY2025E)", `$${model.baseIfp.toFixed(3)}B (${Math.round(model.baseIfp * 1000)}mm)`],
-                ["IFP growth yrs 1–5", "~27.5%/yr"],
-                ["IFP growth yrs 6–10", "~17.5%/yr"],
-                ["2035E IFP", fB(model.ifpSchedule[9])],
-                ["2035E NEP", fB(model.nepSchedule[9])],
+                [`In-force premium, end of ${model.baseYear}E`, `$${model.baseIfp.toFixed(3)}B — midpoint of company guidance`],
+                ["Growth 2027–2030", fPct(model.ifpGrowth[0]) + "/yr"],
+                ["Growth 2031–2036", fPct(model.ifpGrowth[4]) + "/yr"],
+                [`In-force premium, ${last.year}E`, fB(last.ifp)],
               ],
             },
             {
-              title: "Insurance Economics",
-              color: "var(--green)",
-              rows: [
-                ["NEP formula", "IFP × (1 − cession rate) × 0.92 earned ratio"],
-                ["Cession rate", "20% (2025) → 0% (2035) — ~2pp/yr step-down"],
-                ["Net loss ratio", `${fPct(model.lossRatioDefault)} (2026) → ${fPct(Math.max(0, model.lossRatioDefault - 9 * model.lossRatioStepDown))} (2035) — ${fPct1(model.lossRatioStepDown)} improvement/yr`],
-                ["GC synthetic commission", "16% on financed IFP (50% new IFP yrs 1–3, 25% yrs 4–6, 0% yrs 7–10)"],
-                ["OpEx growth", "5.0%/yr yrs 1–5 · 1.5%/yr yrs 6–10"],
-                ["OpEx base (FY2025E)", "$415mm"],
-                ["Investment income", "~2–3% yield on cash / float; grows from $23mm (2026) → $199mm (2035)"],
-                ["2035E combined ratio", fPct(M.rows[9].combinedRatio)],
-              ],
-            },
-            {
-              title: "General Catalyst Obligations",
-              color: "var(--red)",
-              rows: [
-                ["GC commission (in EBIT)", "Already reflected — 16% synthetic commission on financed IFP"],
-                ["GC commission (2026–2031)", "Explicit line item in P&L waterfall"],
-                ["GC financing balance", "$231.6M outstanding at 9/30/26 (10-Q). Not deducted separately: its cost is the commission above"],
-              ],
-            },
-            {
-              title: "NOPAT, FCF & Capital",
+              title: "Marketing",
               color: "var(--amber)",
               rows: [
-                ["Net income treatment", "Full loss in yr 1 (no DTA); EBIT × (1−25% tax) for profitable years"],
-                ["FCF vs net income", "FCF ≈ net income + ~$10mm D&A (software intangibles amortisation)"],
-                ["Dilution schedule", "+1.5%/yr yrs 1–3 · +0.5%/yr yrs 4–5 · flat yrs 6–10"],
-                ["Base shares", `${Math.round(model.sharesOut * 1000)}mm diluted`],
-                ["Shares in 2035", `${Math.round(model.sharesSchedule[9] * 1000)}mm diluted`],
-                ["Net cash (FY2025E)", fB(model.netCash)],
-                ["Book equity (FY2025 actual)", fB(model.baseBookEquity) + " — Q4 2025 balance sheet"],
-                ["2035E cash balance", fB(M.rows[9].cashBalance)],
-                ["2035E book equity", fB(M.rows[9].bookEquity)],
-                ["2035E book equity / share", "$" + f2(M.rows[9].bookEquityPerShare)],
+                ["How it is built", "(Growth in premium + premium lost) ÷ premium won per $1, plus interest on General Catalyst funding"],
+                ["Premium won per $1", `$${f2(model.premiumPerDollar)} — $2.41 in Q3 2026, about $2.50 a year since 2024`],
+                ["Premium kept each year", `${fPct(model.retention)} — as reported for Q3 2026`],
               ],
             },
             {
-              title: "Valuation",
+              title: "Selling Costs",
+              color: "var(--amber)",
+              rows: [
+                ["Taxes and commissions", `${(model.taxAndCommissionRate * 100).toFixed(2)}% of gross premium (2025 actual), less reinsurers' share`],
+                ["Card and payment fees", `${fPct(model.paymentFeeStart)} → ${fPct(model.paymentFeeEnd)} of gross premium (estimate)`],
+                ["Policy staff, data and services", `${fB(model.basePolicyOps)} in ${model.baseYear}E, +${fPct(model.policyOpsGrowth)}/yr (estimate)`],
+                ["Selling costs in total", `${fPct(first.sellingCosts / first.gep)} in ${first.year}E → ${fPct(last.sellingCosts / last.gep)} in ${last.year}E`],
+              ],
+            },
+            {
+              title: "Overhead",
+              color: "var(--amber)",
+              rows: [
+                ["What it covers", "Technology, general and administrative, and fixed marketing, including stock pay"],
+                ["Path", `${fB(model.baseOverhead)} in ${model.baseYear}E, +${fPct(model.overheadGrowth)}/yr`],
+              ],
+            },
+            {
+              title: "Claims & Reinsurance",
+              color: "var(--green)",
+              rows: [
+                ["Claims ratio", `${fPct(model.lossRatioStart)} in ${first.year} → ${fPct(model.lossRatioDefault)} in ${last.year}: savings are shared with customers`],
+                ["Passed to reinsurers", `${fPct(model.cessionStart)} → ${fPct(model.cessionEnd)} of premium`],
+                ["Commission from reinsurers", `${fPct(model.cedingCommission)} of premium passed on`],
+                ["Investment income", `${fPct(model.investmentIncomeRate)} of gross premium`],
+                ["Commission and other income", `${fPct(model.sideIncomeRate)} of gross premium`],
+              ],
+            },
+            {
+              title: "Tax, Shares & Valuation",
               color: "var(--purple)",
               rows: [
-                ["Default WACC", fPct(model.waccDefault)],
-                ["Default exit P/E", `${model.exitPE}× on 2035 net income, investment income included`],
-                ["Cash", "Not added at the exit: its income is already in the earnings the P/E applies to"],
-                ["Current price reference", `$${model.currentPrice}/share`],
-                ["Scenario", "Single scenario — bear/bull alternatives to be added"],
+                ["Tax", `${fPct(model.taxRate)} federal on profits. Past losses are ignored, which is cautious`],
+                ["Shares", `${(model.sharesOut * 1000).toFixed(1)}M → ${Math.round(last.shares * 1000)}M in ${last.year}`],
+                ["Exit P/E", `${model.exitPE}× on ${last.year} net income`],
+                ["Discount rate", fPct(model.waccDefault)],
                 ["Model last updated", model.lastUpdated],
               ],
             },
@@ -442,8 +408,7 @@ export default function LemonadeModelShell({
 
       <div className="disclaimer">
         For informational and educational purposes only · Not investment advice · All figures in USD ·
-        IFP-driven insurance model · Full P&amp;L: NEP − Loss&amp;LAE − GC Commission − OpEx + Inv Income = EBIT ·
-        Single scenario · Updated {model.lastUpdated}
+        Forecasts are estimates · Updated {model.lastUpdated}
       </div>
     </div>
   )

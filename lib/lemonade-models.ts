@@ -1,24 +1,19 @@
 // ─────────────────────────────────────────────────────────────────
-//  lemonade-models.ts  —  IFP-driven DCF for Lemonade, Inc.
+//  lemonade-models.ts  —  IFP-driven model for Lemonade, Inc.
 //
-//  Engine: "lemonade-ifp"
-//  This is an insurance-specific model driven by In-Force Premium
-//  (IFP) growth rather than traditional revenue.  Key metrics:
-//    · IFP (annualised premiums across active policies)
-//    · Net Earned Premium (NEP) = IFP × (1 − cession) × 0.92
-//    · Gross Loss Ratio step-down 68 % → 63.5 % over 10 years
-//    · Cession rate step-down 20 % → 0 % over 10 years
-//    · OpEx growth 5 %/yr years 1–5, 1.5 % years 6–10
-//    · GC synthetic commission on financed IFP
-//    · NOPAT = EBIT × (1−tax) for profitable years; full loss when negative
-//    · Dilution schedule: +1.5 %/yr yrs 1–3, +0.5 % yrs 4–5, flat yrs 6–10
+//  Rebuilt January 2, 2027. The old version grew one cost line from
+//  $415M to $571M while premium grew 7.5×, so costs fell to 6.8% of
+//  premium. Costs are now built from what drives them:
+//    1. Marketing = premium won ÷ premium won per $1 of marketing
+//    2. Premium taxes and agent commissions = % of premium kept
+//    3. Card and payment fees = % of premium
+//    4. Policy staff, data and services = dollars, growing each year
+//    5. Overhead (technology, G&A, fixed marketing) = dollars, growing
+//  Claims rise over time because savings are shared with customers.
 //
-//  All schedules are pre-computed from Lemonade_DCF_Model.xlsx.
-//  The value is a 25× exit P/E on 2035 net income (Justin, Dec 26, 2026;
-//  replaces 3% terminal growth). Net income includes investment income
-//  on cash and float, so cash is not added again.
-//
-//  All monetary values in $B for consistency with the rest of the site.
+//  Ten forecast years, 2027–2036, from a 2026 base (nine months
+//  reported, Q4 at the company's guidance). Value = 25× exit P/E on
+//  2036 net income. All money in $B.
 // ─────────────────────────────────────────────────────────────────
 
 import { STANDARD_EXIT_PE } from "./exit-value"
@@ -31,53 +26,52 @@ export interface LemonadeModelConfig {
   sector:      string
   description: string
   lastUpdated: string
-
-  // ── engine tag ────────────────────────────────────────────────
-  engine: "lemonade-ifp"
-
-  // ── base year ─────────────────────────────────────────────────
-  baseYear:    number        // FY2025E
-  baseIfp:     number        // FY2025 IFP ($B)
+  engine:      "lemonade-ifp"
   currency:    "USD"
-  currentPrice: number       // fallback; replaced at runtime
-  sharesOut:   number        // base diluted shares ($B)
-  netCash:     number        // net cash at FY2025 ($B)
-
-  // ── DCF assumptions ───────────────────────────────────────────
-  taxRate:          number
-  exitPE:           number   // P/E in 2035, on net income
-  waccDefault:      number
-
-  // ── Loss ratio slider ─────────────────────────────────────────
-  lossRatioDefault:  number  // starting gross loss ratio (e.g. 0.68)
-  lossRatioStepDown: number  // annual improvement in loss ratio (e.g. 0.005 = 0.5pp/yr)
-  daAddback:         number  // D&A add-back to convert NOPAT → FCF ($B, e.g. 0.010)
-
-  // ── Pre-computed P&L schedules (10 values, FY2026–FY2035, $B) ─
-  ifpSchedule:              number[]  // In-Force Premium
-  nepSchedule:              number[]  // Net Earned Premium
-  lossAndLaeSchedule:       number[]  // Net Loss & LAE = NEP × loss ratio
-  gcCommissionSchedule:     number[]  // GC synthetic commission on financed IFP
-  opexSchedule:             number[]  // Operating expenses (SG&A + tech)
-  investmentIncomeSchedule: number[]  // Investment income on cash / float (residual)
-  ebitSchedule:             number[]  // EBIT (ties to sum of above)
-  nopatSchedule:            number[]  // NOPAT — no DTA benefit on yr-1 loss
-  fcfSchedule:              number[]  // FCF (NOPAT + ~$10 mm D&A add-back)
-  sharesSchedule:           number[]  // Diluted shares ($B)
-
-  // ── Balance sheet ─────────────────────────────────────────────
-  // Stockholders' equity at FY base year-end ($B).
-  // Book equity builds year-over-year as: prior equity + NOPAT (net income proxy).
-  // Excludes SBC add-back and share-issuance proceeds for simplicity.
-  // Verify against Lemonade's most recent 10-K balance sheet.
-  baseBookEquity: number
-
   accentColor?: string
+
+  currentPrice: number       // fallback; replaced at runtime
+  waccDefault:  number
+  exitPE:       number       // P/E in the last year, on net income
+
+  // ── Base year (2026E) ─────────────────────────────────────────
+  baseYear:       number
+  baseIfp:        number     // in-force premium at year-end
+  sharesOut:      number     // billions, year-end
+  baseBookEquity: number     // last reported stockholders' equity
+  baseOverhead:   number     // technology, G&A and fixed marketing
+  basePolicyOps:  number     // policy staff, data and services
+
+  // ── Growth ────────────────────────────────────────────────────
+  ifpGrowth:      number[]   // 10 values
+  earnedRatio:    number     // gross earned premium ÷ average IFP
+
+  // ── Marketing ─────────────────────────────────────────────────
+  premiumPerDollar: number   // new premium won per $1 of growth spending
+  retention:        number   // share of premium kept each year
+  financingCost:    number[] // interest on General Catalyst funding
+
+  // ── Costs of selling and running policies ─────────────────────
+  taxAndCommissionRate: number   // % of gross earned premium, before reinsurers' share
+  paymentFeeStart:      number   // % of gross earned premium, first year
+  paymentFeeEnd:        number   // same, last year
+  policyOpsGrowth:      number
+  overheadGrowth:       number
+
+  // ── Claims and reinsurance ────────────────────────────────────
+  lossRatioStart:   number   // net claims ÷ net earned premium, first year
+  lossRatioDefault: number   // same, last year
+  cessionStart:     number   // share of premium passed to reinsurers, first year
+  cessionEnd:       number
+  cedingCommission: number   // paid by reinsurers, % of premium passed on
+
+  // ── Other income, tax, shares ─────────────────────────────────
+  investmentIncomeRate: number   // % of gross earned premium
+  sideIncomeRate:       number   // commission and other income, % of gross earned premium
+  taxRate:              number
+  dilution:             number[] // yearly growth in share count
 }
 
-// ─────────────────────────────────────────────────────────────────
-//  LEMONADE_MODELS  ← add entries here
-// ─────────────────────────────────────────────────────────────────
 export const LEMONADE_MODELS: LemonadeModelConfig[] = [
   {
     slug:        "lmnd",
@@ -85,76 +79,50 @@ export const LEMONADE_MODELS: LemonadeModelConfig[] = [
     exchange:    "NYSE",
     name:        "Lemonade, Inc.",
     sector:      "InsureTech",
-    description: "IFP growth · cession step-down · loss ratio improvement · path to underwriting profitability · 25× exit P/E",
-    lastUpdated: "March 2026",
+    description: "IFP growth · marketing priced per dollar of premium won · rising claims ratio · 25× exit P/E",
+    lastUpdated: "January 2, 2027",
     engine:      "lemonade-ifp",
-
-    baseYear:    2025,
-    baseIfp:     1.210,       // FY2025E IFP $1,210 mm = $1.21 B
     currency:    "USD",
-    currentPrice: 38.00,      // fallback; replaced at runtime
-    sharesOut:   0.0740,      // 74 mm = 0.074 B
-    netCash:     1.050,       // $1,050 mm = $1.05 B net cash at FY2025
+    accentColor: "#ff6b35",
 
-    taxRate:           0.25,
-    exitPE:            STANDARD_EXIT_PE,
-    waccDefault:       0.10,
+    currentPrice: 41.93,      // close, Dec 31, 2026
+    waccDefault:  0.10,
+    exitPE:       STANDARD_EXIT_PE,
 
-    lossRatioDefault:  0.680,  // 68.0% starting gross loss ratio (FY2026)
-    lossRatioStepDown: 0.005,  // 0.5pp/yr improvement over 10 years
-    daAddback:         0.010,  // ~$10mm D&A add-back (software intangibles)
+    baseYear:       2026,
+    baseIfp:        1.635,    // midpoint of Q4 2026 guidance, $1,632–1,639M
+    sharesOut:      0.0784,   // 77.9M outstanding Sep 30, 2026, plus Q4 issuance
+    baseBookEquity: 0.472,    // Sep 30, 2026 (10-Q)
+    baseOverhead:   0.326,    // $242.7M in 9M 2026, plus Q4 estimate
+    basePolicyOps:  0.050,    // about $12.5M in Q3 2026, annualized
 
-    // ── P&L schedules sourced from Lemonade_DCF_Model.xlsx ───────
-    //                                2026      2027      2028      2029      2030
-    ifpSchedule:              [1.54275, 1.96701, 2.50793, 3.19761, 4.07696,
-    //                                2031      2032      2033      2034      2035
-                               4.79043, 5.62875, 6.61378, 7.77119, 9.13115],
+    // 27.5% to 2030, then 17.5% (unchanged from the earlier model; 2036 added)
+    ifpGrowth:   [0.275, 0.275, 0.275, 0.275, 0.175, 0.175, 0.175, 0.175, 0.175, 0.175],
+    earnedRatio: 0.97,
 
-    nepSchedule:              [1.16385, 1.52010, 1.98428, 2.58879, 3.37572,
-                               4.05462, 4.86774, 5.84129, 7.00651, 8.40066],
+    premiumPerDollar: 2.40,   // $2.41 in Q3 2026; about $2.50 a year since 2024
+    retention:        0.86,   // reported annual dollar retention, Q3 2026
+    // General Catalyst interest, estimated to run off as Lemonade funds its own growth
+    financingCost: [0.0375, 0.0378, 0.0279, 0.0164, 0.0096, 0.0056, 0.0033, 0.0019, 0.0011, 0.0007],
 
-    // Net Loss & LAE = NEP × loss ratio (68.0 % → 63.5 %, –0.5 pp/yr)
-    // In quota-share reinsurance, net loss ratio = gross loss ratio
-    lossAndLaeSchedule:       [0.79142, 1.02607, 1.32947, 1.72154, 2.22798,
-                               2.65577, 3.16403, 3.76763, 4.48417, 5.33442],
+    taxAndCommissionRate: 0.0305,  // $32.1M in 2025 (10-K)
+    paymentFeeStart:      0.022,   // about $8.0M in Q3 2026
+    paymentFeeEnd:        0.018,   // estimate: larger bills as car and home grow
+    policyOpsGrowth:      0.10,    // estimate; roughly flat in the last year
+    overheadGrowth:       0.065,   // middle of 5–8%; 2022–2026 averaged about 6.6%
 
-    // GC synthetic commission: 16 % on financed IFP
-    //   yrs 1–3: 50 % of new IFP financed → yrs 4–6: 25 % → yrs 7–10: 0 %
-    gcCommissionSchedule:     [0.02662, 0.03394, 0.04327, 0.02759, 0.03517,
-                               0.02854, 0.00000, 0.00000, 0.00000, 0.00000],
+    lossRatioStart:   0.63,   // 62.5% in 9M 2026
+    lossRatioDefault: 0.69,   // savings shared with customers
+    cessionStart:     0.18,   // rate from July 1, 2026
+    cessionEnd:       0.10,
+    cedingCommission: 0.25,   // about 25% in 2026
 
-    // Operating expenses (SG&A + tech): base $415 mm, +5 %/yr yrs 1–5, +1.5 %/yr yrs 6–10
-    opexSchedule:             [0.43575, 0.45754, 0.48041, 0.50443, 0.52966,
-                               0.53760, 0.54567, 0.55385, 0.56216, 0.57059],
-
-    // Investment income on cash / float — residual to reconcile to EBIT.
-    // Grows from ~$23 mm (FY2026) to ~$199 mm (FY2035) as the cash balance
-    // compounds; consistent with ~2–3 % yield on accumulated float.
-    investmentIncomeSchedule: [0.02282, 0.03355, 0.04715, 0.06439, 0.08616,
-                               0.10278, 0.12202, 0.14420, 0.16975, 0.19912],
-
-    // EBIT = NEP − L&LAE − GC Commission − OpEx + Investment Income
-    // Negative in FY2026 (underwriting loss + opex drag)
-    ebitSchedule:             [-0.06712,  0.03610, 0.17828, 0.39962, 0.66907,
-                                0.93549,  1.28006, 1.66401, 2.12993, 2.69477],
-
-    // NOPAT — full loss recognised in FY2026 (no deferred tax asset);
-    // positive years = EBIT × (1 − 25 % tax)
-    nopatSchedule:            [-0.06712,  0.02708, 0.13371, 0.29971, 0.50180,
-                                0.70162,  0.96005, 1.24800, 1.59745, 2.02108],
-
-    // FCF — NOPAT + ~$10 mm D&A add-back (software intangibles)
-    fcfSchedule:              [-0.05702,  0.03727, 0.14399, 0.31007, 0.51223,
-                                0.71210,  0.97057, 1.25856, 1.60803, 2.03167],
-
-    // Diluted shares ($B): +1.5 %/yr yrs 1–3, +0.5 %/yr yrs 4–5, flat yrs 6–10
-    sharesSchedule:           [0.07511, 0.07624, 0.07738, 0.07777, 0.07816,
-                               0.07816, 0.07816, 0.07816, 0.07816, 0.07816],
-
-    // FY2025 stockholders' equity from Q4 2025 balance sheet: $533 mm.
-    baseBookEquity: 0.533,
-
-    accentColor: "#ff6b35",   // Lemonade pink-orange
+    investmentIncomeRate: 0.032,
+    sideIncomeRate:       0.038,  // 3.8% in 9M 2026
+    // Federal rate only: in most states insurers pay premium tax instead of income tax.
+    // Past losses are ignored, which is cautious.
+    taxRate:  0.21,
+    dilution: [0.0398, 0.0332, 0.0266, 0.0244, 0.0237, 0.0230, 0.0222, 0.0215, 0.0207, 0.0200],
   },
 ]
 
